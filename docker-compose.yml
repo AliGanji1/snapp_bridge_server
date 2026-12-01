@@ -21,6 +21,8 @@ x-backend-environment: &backend-environment
   SNAPP_BASE_URL: ${SNAPP_BASE_URL:-https://oauth-passenger.snapp.site}
   SNAPP_CLIENT_ID: ${SNAPP_CLIENT_ID:-ios_sadjfhasd9871231hfso234}
   SNAPP_CLIENT_SECRET: ${SNAPP_CLIENT_SECRET:-23497shjlf982734-=1031nln}
+  SNAPP_ACCEPT: '${SNAPP_ACCEPT:-*/*}'
+  SNAPP_CONTENT_TYPE: ${SNAPP_CONTENT_TYPE:-application/json}
   SNAPP_APP_VERSION: ${SNAPP_APP_VERSION:-pwa}
   SNAPP_LOCALE: ${SNAPP_LOCALE:-fa-IR}
   SNAPP_APP_NAME: ${SNAPP_APP_NAME:-passenger-pwa}
@@ -177,6 +179,7 @@ networks:
     ipam:
       config:
         - subnet: ${PROXY_SUBNET:-172.29.250.0/24}
+          ip_range: ${PROXY_DYNAMIC_RANGE:-172.29.250.128/25}
   data:
     internal: true
 

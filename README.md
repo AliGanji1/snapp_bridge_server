@@ -23,6 +23,8 @@ flutter run --dart-define=BRIDGE_API_URL=https://10.0.2.2:8443/api \
 
 The public listener binds to loopback in the local configuration. Port `8080` redirects to HTTPS. Nginx publishes both host ports while the backend, database, Redis and panel listen on private Docker networks. Nginx verifies the API certificate against the internal CA before forwarding `/api` requests. Only the Nginx container's IP is trusted for proxy headers, and Nginx replaces the incoming forwarding headers.
 
+If the proxy subnet overlaps an existing network, configure `PROXY_SUBNET`, `PROXY_DYNAMIC_RANGE` and `PROXY_IP` together. Place the fixed proxy IP inside the subnet and outside the range assigned dynamically to the other services.
+
 ```bash
 curl --fail --cacert ops/local-ca/Development.pem https://localhost:8443/
 docker compose ps -a

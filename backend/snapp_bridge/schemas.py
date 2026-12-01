@@ -1,0 +1,129 @@
+import re
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from snapp_bridge.models import SessionStatus
+
+DIGIT_TRANSLATION = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+ACCESS_CODE_PATTERN = re.compile(r"[0-9]{10}")
+AccessReference = Annotated[str, StringConstraints(min_length=1, max_length=2048)]
+
+
+class RequestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AdminLogin(RequestModel):
+    username: str = Field(min_length=1, max_length=80)
+    password: SecretStr = Field(min_length=1, max_length=1024)
+
+
+class AdminToken(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+
+
+class StartOtp(RequestModel):
+    phone_number: str = Field(min_length=1, max_length=40)
+
+    @field_validator("phone_number")
+    @classmethod
+    def normalize_phone(cls, value: str) -> str:
+        phone = re.sub(r"[\s()-]", "", value.translate(DIGIT_TRANSLATION))
+        if phone.startswith("+98"):
+            phone = "0" + phone[3:]
+        elif phone.startswith("0098"):
+            phone = "0" + phone[4:]
+        if not re.fullmatch(r"09[0-9]{9}", phone):
+            raise ValueError("Enter a valid Iranian mobile number")
+        return phone
+
+
+class OtpChallenge(BaseModel):
+    login_id: UUID
+    recipient: str
+    expires_in: int
+    poll_interval: int
+
+
+class SessionView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    phone_number: str
+    code: str
+    status: SessionStatus
+    code_expires_at: AwareDatetime
+    failed_attempt_count: int
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+    last_validated_at: AwareDatetime | None
+
+
+class OtpPoll(BaseModel):
+    status: Literal["pending", "completed"]
+    session: SessionView | None = None
+
+
+class SessionPage(BaseModel):
+    items: list[SessionView]
+    total: int
+    limit: int
+    offset: int
+
+
+class ValidateCode(RequestModel):
+    code: str | None = Field(default=None, min_length=1, max_length=10)
+    access_reference: AccessReference | None = None
+
+    @field_validator("code")
+    @classmethod
+    def normalize_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        code = value.translate(DIGIT_TRANSLATION)
+        if not ACCESS_CODE_PATTERN.fullmatch(code):
+            raise ValueError("Enter a ten-digit access code")
+        return code
+
+    @model_validator(mode="after")
+    def require_one_credential(self) -> Self:
+        if (self.code is None) == (self.access_reference is None):
+            raise ValueError("Provide exactly one access credential")
+        return self
+
+
+class CheckAccess(RequestModel):
+    access_reference: AccessReference
+
+
+class AccessStatus(BaseModel):
+    status: Literal["active"] = "active"
+    access_reference: str
+    expires_in: int
+
+
+class GrantedAccess(AccessStatus):
+    access_token: str
+    refresh_token: str
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorDetail

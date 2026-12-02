@@ -1,10 +1,10 @@
-# Snapp Bridge
+# پل اسنپ
 
-Snapp Bridge connects a Persian account administration panel to an Android WebView client. An administrator confirms ownership of a Snapp account through USSD and issues a ten-digit code. The Android app exchanges the code for the Snapp web session and periodically checks its bridge access reference.
+پل اسنپ پنل فارسی مدیریت حساب‌ها را به برنامهٔ اندرویدی مجهز به نمایشگر وب متصل می‌کند. مدیر مالکیت حساب اسنپ را با کد دستوری (USSD) تأیید می‌کند و یک کد ده‌رقمی صادر می‌کند. برنامهٔ اندروید با این کد نشست وب اسنپ را دریافت می‌کند و اعتبار مرجع دسترسی خود را به‌صورت دوره‌ای بررسی می‌کند.
 
-## Run the stack
+## راه‌اندازی سرویس‌ها
 
-Install Docker Engine, Docker Compose and Python 3. From the repository root, run these commands as your regular account.
+موتور داکر، داکر کامپوز و پایتون ۳ را نصب کنید. دستورهای زیر را از ریشهٔ مخزن با حساب کاربری معمولی خود اجرا کنید.
 
 ```bash
 ./ops/init-local.sh
@@ -12,18 +12,18 @@ docker compose up --build --wait --remove-orphans
 docker compose run --rm bootstrap
 ```
 
-The initialization script creates `.env` with random secrets when the file is missing. Sign in with `BOOTSTRAP_ADMIN_PASSWORD` from that file. The bootstrap command preserves an existing administrator password. Keep `.env` and MySQL backups private. Back up the token encryption and code HMAC keys with the database so stored values remain readable.
+اگر فایل `.env` وجود نداشته باشد، اسکریپت راه‌اندازی آن را با مقادیر محرمانهٔ تصادفی می‌سازد. برای اولین ورود، از مقدار `BOOTSTRAP_ADMIN_PASSWORD` در این فایل استفاده کنید. دستور ایجاد مدیر، رمز مدیر موجود را حفظ می‌کند. فایل `.env` و نسخه‌های پشتیبان MySQL را محرمانه نگه دارید. از کلید رمزنگاری توکن‌ها و کلید HMAC کدها همراه پایگاه داده نسخهٔ پشتیبان بگیرید تا پس از بازیابی بتوان از داده‌های ذخیره‌شده استفاده کرد.
 
-Use the server's LAN IP in place of `192.168.1.20` to connect from another device.
+برای اتصال از دستگاهی دیگر، نشانی آی‌پی سرور در شبکهٔ محلی را جایگزین `192.168.1.20` کنید.
 
-| Service | Default address | Published port setting |
+| سرویس | نشانی پیش‌فرض | تنظیم پورت میزبان |
 | --- | --- | --- |
-| Admin panel | `http://192.168.1.20:8080` | `ADMIN_PORT` |
-| API | `http://192.168.1.20:8000/api` | `API_PORT` |
+| پنل مدیریت | `http://192.168.1.20:8080` | `ADMIN_PORT` |
+| رابط API | `http://192.168.1.20:8000/api` | `API_PORT` |
 
-Both services listen on `0.0.0.0`. MySQL and Redis are accessible on the private data network. Alembic applies upgrades before the API starts. The password-only upgrade retains the oldest administrator password and every existing Snapp session and code.
+هر دو سرویس روی `0.0.0.0` به درخواست‌ها گوش می‌دهند. MySQL و Redis در شبکهٔ خصوصی داده در دسترس‌اند. Alembic پیش از شروع API مهاجرت‌های پایگاه داده را اعمال می‌کند. مهاجرت به ورود فقط با رمز عبور، رمز قدیمی‌ترین مدیر و همهٔ نشست‌ها و کدهای اسنپ را حفظ می‌کند.
 
-The panel makes API requests directly to the hostname in the browser address bar using `API_PORT`. Set `ADMIN_API_ORIGIN` to an absolute origin such as `http://api.example.com:8000` for a separate API address. `CORS_ALLOWED_ORIGINS` accepts a JSON array. Compose defaults to `["*"]` for LAN access from varying hostnames. Set it to the panel origins to limit cross-origin browser requests to specific addresses.
+پنل درخواست‌ها را مستقیماً به همان میزبانی می‌فرستد که در نوار نشانی مرورگر دیده می‌شود و برای پورت API از `API_PORT` استفاده می‌کند. اگر API نشانی جداگانه‌ای دارد، مبدأ کامل آن را مانند `http://api.example.com:8000` در `ADMIN_API_ORIGIN` تنظیم کنید. متغیر `CORS_ALLOWED_ORIGINS` یک آرایهٔ JSON می‌پذیرد. مقدار پیش‌فرض آن در کامپوز `["*"]` است تا پنل از نشانی‌های مختلف شبکهٔ محلی قابل استفاده باشد. برای محدود کردن درخواست‌های میان‌مبدأیی مرورگر به نشانی‌های مشخص، مبدأهای پنل را در این متغیر وارد کنید.
 
 ```dotenv
 CORS_ALLOWED_ORIGINS='["http://192.168.1.20:8080","http://localhost:8080"]'
@@ -36,27 +36,27 @@ docker compose ps -a
 docker compose logs migrate backend admin
 ```
 
-Set `ENABLE_API_DOCS=true` to show OpenAPI documentation at `/api/docs`.
+با تنظیم `ENABLE_API_DOCS=true`، مستندات OpenAPI در مسیر `/api/docs` نمایش داده می‌شوند.
 
-## Android configuration
+## تنظیم برنامهٔ اندروید
 
-Point the app at the server's API address. Use `10.0.2.2` to reach the host from the standard Android emulator. On a physical device, use the server's LAN IP address and the published API port.
+نشانی API سرور را در تنظیمات برنامه وارد کنید. برای دسترسی به میزبان از شبیه‌ساز استاندارد اندروید، از `10.0.2.2` استفاده کنید. روی دستگاه فیزیکی، آی‌پی سرور در شبکهٔ محلی و پورت API روی میزبان را وارد کنید.
 
 ```bash
 flutter run --dart-define=BRIDGE_API_URL=http://10.0.2.2:8000/api
 ```
 
-## Access and revocation
+## صدور و لغو دسترسی
 
-1. Enter the account phone number in the panel and dial the displayed USSD string from that phone. The API encrypts the resulting Snapp credentials and issues a code after confirmation. Pending OTP challenges have a time limit and live in Redis.
-2. Enter the code in the Android app. A successful exchange supplies the Snapp credentials and a renewable, short-lived access reference for background checks. The Snapp session and the issued code remain valid in the bridge until an administrative action changes them.
-3. Regenerating a code replaces the old code. Deactivating or deleting a session invalidates the app's reference on its next check. Snapp controls the validity of its own delivered credentials.
+1. شمارهٔ تلفن حساب را در پنل وارد کنید و با همان سیم‌کارت، کد دستوری نمایش‌داده‌شده را شماره‌گیری کنید. پس از تأیید، API اطلاعات ورود اسنپ را رمزنگاری می‌کند و کد دسترسی را صادر می‌کند. درخواست‌های در انتظار تأیید با مهلت محدود در Redis نگه‌داری می‌شوند.
+2. کد را در برنامهٔ اندروید وارد کنید. اگر کد معتبر باشد، برنامه اطلاعات ورود اسنپ و یک مرجع دسترسی کوتاه‌مدت و قابل تمدید برای بررسی‌های دوره‌ای دریافت می‌کند. نشست اسنپ و کد صادرشده تا زمانی که مدیر آن‌ها را تغییر دهد، در پل اسنپ معتبر می‌مانند.
+3. با صدور دوبارهٔ کد، کد قبلی جایگزین می‌شود. اگر مدیر نشست را غیرفعال یا حذف کند، در بررسی بعدی، مرجع دسترسی برنامه نامعتبر خواهد بود. اعتبار اطلاعات ورود تحویل‌داده‌شده را خود اسنپ تعیین می‌کند.
 
-The reverse OTP integration uses the upstream settings in `.env.example`. `SNAPP_RAW_FINGERPRINT` accepts an optional value. Automated tests simulate USSD confirmation. A live check requires an authorized account and confirmation from its registered phone. Restarting Redis discards pending OTP challenges and rate-limit state.
+ارتباط با سرویس تأیید معکوس اسنپ از تنظیمات `.env.example` استفاده می‌کند. تنظیم `SNAPP_RAW_FINGERPRINT` اختیاری است. آزمون‌های خودکار تأیید با کد دستوری را شبیه‌سازی می‌کنند. آزمون واقعی به حساب مجاز و تأیید از شمارهٔ ثبت‌شدهٔ آن نیاز دارد. راه‌اندازی مجدد Redis، درخواست‌های در انتظار تأیید و وضعیت محدودیت نرخ درخواست را پاک می‌کند.
 
-## Checks
+## آزمون‌ها و بررسی کیفیت
 
-Run the backend checks with Python 3.12 or later in a virtual environment.
+آزمون‌ها و بررسی‌های بک‌اند را با پایتون ۳٫۱۲ یا بالاتر در یک محیط مجازی اجرا کنید.
 
 ```bash
 cd backend
@@ -70,9 +70,9 @@ isort --check-only .
 mypy
 ```
 
-The backend test suite defaults to an isolated SQLite database and fake Redis. Set `TEST_DATABASE_URL` to an empty MySQL schema with a name ending in `_test` and `TEST_REDIS_URL` to a dedicated nonzero Redis database to exercise the real services. The suite migrates and resets test state.
+آزمون‌های بک‌اند به‌طور پیش‌فرض از یک پایگاه دادهٔ جداگانهٔ SQLite و Redis شبیه‌سازی‌شده استفاده می‌کنند. برای آزمودن سرویس‌های واقعی، نشانی یک پایگاه دادهٔ خالی MySQL را که نامش به `_test` ختم می‌شود، در `TEST_DATABASE_URL` قرار دهید. در `TEST_REDIS_URL` هم نشانی یک پایگاه دادهٔ اختصاصی Redis با شماره‌ای غیر از صفر را تنظیم کنید. مجموعهٔ آزمون‌ها مهاجرت‌ها را اعمال می‌کند و وضعیت داده‌های آزمایشی را بازنشانی می‌کند.
 
-From the repository root, run the panel checks.
+برای آزمون و ساخت پنل، دستورهای زیر را از ریشهٔ مخزن اجرا کنید.
 
 ```bash
 cd admin

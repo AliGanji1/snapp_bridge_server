@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
-from sqlalchemy import Enum, ForeignKey, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import CheckConstraint, Enum, ForeignKey, String, Text, UniqueConstraint, Uuid, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from snapp_bridge.database import UTCDateTime, utc_now
@@ -19,9 +19,13 @@ class SessionStatus(StrEnum):
 
 class Admin(Base):
     __tablename__ = "admins"
+    __table_args__ = (
+        CheckConstraint("singleton = 1", name="ck_admins_singleton"),
+        UniqueConstraint("singleton", name="uq_admins_singleton"),
+    )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
-    username: Mapped[str] = mapped_column(String(80), unique=True)
+    singleton: Mapped[bool] = mapped_column(server_default=true())
     hashed_password: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
 
@@ -51,7 +55,6 @@ class AccountSession(Base):
     encrypted_refresh_token: Mapped[str] = mapped_column(Text)
     code_hash: Mapped[str] = mapped_column(String(64))
     encrypted_code: Mapped[str] = mapped_column(Text)
-    code_expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
     access_version: Mapped[UUID] = mapped_column(Uuid, default=uuid4)
     failed_attempt_count: Mapped[int] = mapped_column(default=0)
     failed_attempt_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -50,7 +51,6 @@ def create_app(
         swagger_ui_oauth2_redirect_url=None,
         responses={
             401: {"model": ErrorResponse, "description": "Authentication or access rejected"},
-            403: {"model": ErrorResponse, "description": "Secure connection required"},
             404: {"model": ErrorResponse, "description": "Resource not found"},
             422: {"model": ErrorResponse, "description": "Invalid request"},
             429: {
@@ -61,7 +61,15 @@ def create_app(
             503: {"model": ErrorResponse, "description": "Service temporarily unavailable"},
         },
     )
-    app.add_middleware(RequestMiddleware, https_required=config.https_required)
+    if config.cors_allowed_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=config.cors_allowed_origins,
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=["Authorization", "Content-Type"],
+            expose_headers=["Retry-After", "X-Request-ID"],
+        )
+    app.add_middleware(RequestMiddleware)
     app.include_router(router)
 
     @app.exception_handler(ApiError)

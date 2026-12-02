@@ -17,16 +17,14 @@ class Settings(BaseSettings):
     token_encryption_key: SecretStr
     access_code_hmac_key: SecretStr
 
-    bootstrap_admin_username: str | None = None
     bootstrap_admin_password: SecretStr | None = None
 
-    https_required: bool = True
+    cors_allowed_origins: list[str] = Field(default_factory=list)
     enable_api_docs: bool = False
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     admin_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     admin_login_failure_limit: int = Field(default=8, ge=1, le=100)
-    access_code_ttl_seconds: int = Field(default=86400, ge=60, le=2592000)
     access_reference_ttl_seconds: int = Field(default=900, ge=60, le=86400)
     access_failure_limit: int = Field(default=10, ge=1, le=100)
     access_lockout_seconds: int = Field(default=300, ge=1, le=3600)

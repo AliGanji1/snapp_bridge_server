@@ -6,16 +6,17 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from conftest import ADMIN_PASSWORD, ADMIN_USERNAME, PHONE, Harness
+from conftest import ADMIN_PASSWORD, LAN_PANEL_ORIGIN, PHONE, Harness
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from snapp_bridge import sessions
 from snapp_bridge.cli import bootstrap_admin
 from snapp_bridge.config import Settings
 from snapp_bridge.database import utc_now
-from snapp_bridge.main import create_app
 from snapp_bridge.models import AccountSession, Admin
 from snapp_bridge.schemas import SessionView
+from snapp_bridge.security import CredentialSecurity
 
 UPSTREAM_ACCESS = "mock-snapp-access"
 UPSTREAM_REFRESH = "mock-snapp-refresh"
@@ -271,18 +272,17 @@ async def test_failed_codes_lock_ip_temporarily(
 
 
 @pytest.mark.asyncio
-async def test_expired_code_cannot_resume_or_check(harness: Harness) -> None:
+async def test_old_code_still_works_after_reference_expires(
+    harness: Harness, settings: Settings
+) -> None:
     session = await create_session(harness)
-    grant = await harness.client.post("/api/app/validate-code", json={"code": session.code})
-    reference = grant.json()["access_reference"]
     async with harness.resources.database() as db, db.begin():
         row = await db.get(AccountSession, session.id)
         assert row is not None
-        row.code_expires_at = utc_now() - timedelta(seconds=1)
-    assert_error(
-        await harness.client.post("/api/app/validate-code", json={"code": session.code}),
-        401,
-        "INVALID_CODE",
+        row.created_at = utc_now() - timedelta(days=365)
+        version = row.access_version
+    reference, _ = CredentialSecurity(settings).issue_jwt(
+        "snapp-bridge-access", session.id, -1, version=version
     )
     for path in ("check-access", "validate-code"):
         assert_error(
@@ -290,20 +290,30 @@ async def test_expired_code_cannot_resume_or_check(harness: Harness) -> None:
             401,
             "INVALID_ACCESS",
         )
+    grant = await harness.client.post("/api/app/validate-code", json={"code": session.code})
+    assert grant.status_code == 200
+    assert grant.json()["access_token"] == UPSTREAM_ACCESS
+    assert grant.json()["expires_in"] == settings.access_reference_ttl_seconds
+    assert "code_expires_at" not in session.model_dump()
 
 
 @pytest.mark.asyncio
 async def test_auth_bootstrap_docs_and_safe_errors(harness: Harness, settings: Settings) -> None:
     assert await bootstrap_admin(settings) == 0
-    async with harness.resources.database() as db:
+    async with harness.resources.database() as db, db.begin():
         admins = (await db.scalars(select(Admin))).all()
         assert len(admins) == 1
         assert admins[0].hashed_password.startswith("$argon2id$")
+        for singleton in (True, False):
+            with pytest.raises((IntegrityError, OperationalError), match="singleton"):
+                async with db.begin_nested():
+                    db.add(Admin(singleton=singleton, hashed_password=admins[0].hashed_password))
+                    await db.flush()
     assert_error(await harness.client.get("/api/admin/sessions"), 401, "INVALID_ADMIN_TOKEN")
     assert_error(
         await harness.client.post(
             "/api/admin/login",
-            json={"username": ADMIN_USERNAME, "password": f"{ADMIN_PASSWORD}-bad"},
+            json={"password": f"{ADMIN_PASSWORD}-bad"},
         ),
         401,
         "INVALID_CREDENTIALS",
@@ -330,21 +340,37 @@ async def test_auth_bootstrap_docs_and_safe_errors(harness: Harness, settings: S
     assert (await harness.client.get("/health/live")).status_code == 200
     assert (await harness.client.get("/health/ready")).status_code == 200
 
-    app = create_app(settings)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app), base_url="http://bridge.test"
-    ) as client:
-        insecure = await client.post(
-            "/api/app/validate-code",
-            json={"code": "1111111111"},
-            headers={"X-Forwarded-Proto": "https"},
-        )
-    assert_error(insecure, 403, "HTTPS_REQUIRED")
-
     missing_session = await harness.client.delete(
         f"/api/admin/sessions/{uuid4()}", headers=harness.auth
     )
     assert_error(missing_session, 404, "SESSION_NOT_FOUND")
+
+
+@pytest.mark.asyncio
+async def test_direct_http_panel_cors(harness: Harness) -> None:
+    preflight = await harness.client.options(
+        "/api/admin/sessions",
+        headers={
+            "Origin": LAN_PANEL_ORIGIN,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization, content-type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers["Access-Control-Allow-Origin"] == LAN_PANEL_ORIGIN
+    assert "Authorization" in preflight.headers["Access-Control-Allow-Headers"]
+    assert "Access-Control-Allow-Credentials" not in preflight.headers
+    sessions = await harness.client.get(
+        "/api/admin/sessions", headers={**harness.auth, "Origin": LAN_PANEL_ORIGIN}
+    )
+    assert sessions.status_code == 200
+    assert sessions.headers["Access-Control-Allow-Origin"] == LAN_PANEL_ORIGIN
+    assert "Retry-After" in sessions.headers["Access-Control-Expose-Headers"]
+    unlisted_origin = await harness.client.get(
+        "/api/admin/sessions", headers={**harness.auth, "Origin": "http://unlisted.test"}
+    )
+    assert unlisted_origin.status_code == 200
+    assert "Access-Control-Allow-Origin" not in unlisted_origin.headers
 
 
 @pytest.mark.asyncio

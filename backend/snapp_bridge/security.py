@@ -1,7 +1,7 @@
 import hashlib
 import hmac
 import secrets
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -41,26 +41,20 @@ class CredentialSecurity:
         ttl: int,
         *,
         version: UUID | None = None,
-        deadline: datetime | None = None,
     ) -> tuple[str, int]:
         now = utc_now().replace(microsecond=0)
-        expires = now + timedelta(seconds=ttl)
-        if deadline is not None:
-            expires = min(expires, deadline)
         claims = {
             "sub": str(subject),
             "typ": audience,
             "aud": audience,
             "iss": ISSUER,
             "iat": now,
-            "exp": expires,
+            "exp": now + timedelta(seconds=ttl),
             "jti": secrets.token_urlsafe(16),
         }
         if version is not None:
             claims["ver"] = str(version)
-        return jwt.encode(claims, self._jwt_secret, algorithm="HS256"), int(
-            (expires - now).total_seconds()
-        )
+        return jwt.encode(claims, self._jwt_secret, algorithm="HS256"), ttl
 
     def verify_jwt(self, token: str, audience: JwtAudience) -> tuple[UUID, UUID | None]:
         required = ["sub", "typ", "aud", "iss", "iat", "exp", "jti"]

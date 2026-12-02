@@ -25,7 +25,6 @@ class RequestModel(BaseModel):
 
 
 class AdminLogin(RequestModel):
-    username: str = Field(min_length=1, max_length=80)
     password: SecretStr = Field(min_length=1, max_length=1024)
 
 
@@ -65,7 +64,6 @@ class SessionView(BaseModel):
     phone_number: str
     code: str
     status: SessionStatus
-    code_expires_at: AwareDatetime
     failed_attempt_count: int
     created_at: AwareDatetime
     updated_at: AwareDatetime

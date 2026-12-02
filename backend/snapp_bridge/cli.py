@@ -5,7 +5,6 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from snapp_bridge.auth import normalize_username
 from snapp_bridge.config import Settings, get_settings
 from snapp_bridge.database import open_database
 from snapp_bridge.models import Admin
@@ -17,23 +16,18 @@ logger = logging.getLogger(__name__)
 
 
 async def bootstrap_admin(settings: Settings) -> int:
-    username = normalize_username(settings.bootstrap_admin_username or "")
     password = settings.bootstrap_admin_password
-    if (
-        not 1 <= len(username) <= 80
-        or password is None
-        or not 12 <= len(password.get_secret_value()) <= 1024
-    ):
-        logger.error("admin_bootstrap_requires_username_and_password")
+    if password is None or not 12 <= len(password.get_secret_value()) <= 1024:
+        logger.error("admin_bootstrap_requires_password")
         return 1
     engine, database = open_database(settings)
     try:
         async with database() as db, db.begin():
-            if await db.scalar(select(Admin.id).where(Admin.username == username)) is not None:
+            if await db.scalar(select(Admin.id)) is not None:
                 logger.info("bootstrap_admin_already_exists")
                 return 0
             hashed = await PasswordSecurity().hash(password.get_secret_value())
-            db.add(Admin(username=username, hashed_password=hashed))
+            db.add(Admin(hashed_password=hashed))
         logger.info("bootstrap_admin_created")
         return 0
     except IntegrityError as exc:

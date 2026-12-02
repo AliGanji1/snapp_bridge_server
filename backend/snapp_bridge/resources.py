@@ -48,7 +48,7 @@ async def open_resources(
         ) as http:
             security = CredentialSecurity(settings)
             cache = Cache(redis)
-            sessions = SessionService(settings, security)
+            sessions = SessionService(security)
             yield Resources(
                 database=database,
                 redis=redis,

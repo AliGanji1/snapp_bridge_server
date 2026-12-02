@@ -1,4 +1,3 @@
-from datetime import timedelta
 from uuid import uuid4
 
 import httpx
@@ -7,7 +6,6 @@ from jwt.exceptions import ExpiredSignatureError, InvalidTokenError
 from pydantic import SecretStr, ValidationError
 
 from snapp_bridge.config import Settings
-from snapp_bridge.database import utc_now
 from snapp_bridge.schemas import StartOtp, ValidateCode
 from snapp_bridge.security import CredentialSecurity, generate_code
 from snapp_bridge.upstream import SnappClient
@@ -24,7 +22,7 @@ def test_credentials_are_encrypted_hashed_and_scoped(settings: Settings) -> None
     assert credentials.digest("code", plain) != credentials.digest("rate-ip", plain)
 
 
-def test_access_jwt_is_scoped_and_cannot_outlive_code(settings: Settings) -> None:
+def test_access_jwt_is_scoped_and_expires(settings: Settings) -> None:
     credentials = CredentialSecurity(settings)
     session_id, version = uuid4(), uuid4()
     token, ttl = credentials.issue_jwt(
@@ -32,18 +30,16 @@ def test_access_jwt_is_scoped_and_cannot_outlive_code(settings: Settings) -> Non
         session_id,
         900,
         version=version,
-        deadline=utc_now() + timedelta(seconds=60),
     )
-    assert ttl == 60
+    assert ttl == 900
     assert credentials.verify_jwt(token, "snapp-bridge-access") == (session_id, version)
     with pytest.raises(InvalidTokenError):
         credentials.verify_jwt(token, "snapp-bridge-admin")
     expired, _ = credentials.issue_jwt(
         "snapp-bridge-access",
         session_id,
-        900,
+        -1,
         version=version,
-        deadline=utc_now() - timedelta(seconds=1),
     )
     with pytest.raises(ExpiredSignatureError):
         credentials.verify_jwt(expired, "snapp-bridge-access")

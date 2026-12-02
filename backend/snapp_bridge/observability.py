@@ -5,10 +5,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from starlette.datastructures import MutableHeaders
-from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-
-from snapp_bridge.errors import ApiError, error_response
 
 _STANDARD_FIELDS = set(vars(logging.LogRecord("", 0, "", 0, "", (), None)))
 logger = logging.getLogger(__name__)
@@ -39,9 +36,8 @@ def configure_logging(level: str) -> None:
 
 
 class RequestMiddleware:
-    def __init__(self, app: ASGIApp, https_required: bool) -> None:
+    def __init__(self, app: ASGIApp) -> None:
         self._app = app
-        self._https_required = https_required
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -65,13 +61,6 @@ class RequestMiddleware:
             await send(message)
 
         try:
-            if self._https_required and api_path and scope["scheme"] != "https":
-                response = error_response(
-                    ApiError(403, "HTTPS_REQUIRED", "A secure HTTPS connection is required."),
-                    Request(scope),
-                )
-                await response(scope, receive, send_with_headers)
-                return
             await self._app(scope, receive, send_with_headers)
         finally:
             if api_path or status >= 400:

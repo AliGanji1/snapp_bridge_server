@@ -38,7 +38,7 @@ class AccessService:
             now = utc_now()
             if row is not None:
                 self._check_session_lock(row, now)
-                if self._is_usable(row, now):
+                if row.status == SessionStatus.ACTIVE:
                     return self._grant(row)
                 self._record_session_failure(row, now)
 
@@ -48,7 +48,7 @@ class AccessService:
             self._settings.access_failure_limit,
             self._settings.access_lockout_seconds,
         )
-        raise ApiError(401, "INVALID_CODE", "The access code is invalid, inactive or expired.")
+        raise ApiError(401, "INVALID_CODE", "The access code is invalid or inactive.")
 
     async def check(self, db: AsyncSession, reference: str, client_ip: str) -> AccessStatus:
         fingerprint = self._security.digest("rate-ip", client_ip)
@@ -67,16 +67,10 @@ class AccessService:
             raise invalid_access() from exc
         row = await db.get(AccountSession, session_id, with_for_update=True)
         now = utc_now()
-        if row is None or row.access_version != version or not self._is_usable(row, now):
+        if row is None or row.access_version != version or row.status != SessionStatus.ACTIVE:
             raise invalid_access()
         self._check_session_lock(row, now)
         return row
-
-    @staticmethod
-    def _is_usable(row: AccountSession, now: datetime) -> bool:
-        return row.status == SessionStatus.ACTIVE and int(row.code_expires_at.timestamp()) > int(
-            now.timestamp()
-        )
 
     def _check_session_lock(self, row: AccountSession, now: datetime) -> None:
         if row.failed_attempt_expires_at is None or row.failed_attempt_expires_at <= now:
@@ -102,7 +96,6 @@ class AccessService:
             row.id,
             self._settings.access_reference_ttl_seconds,
             version=row.access_version,
-            deadline=row.code_expires_at,
         )
         return AccessStatus(access_reference=reference, expires_in=expires_in)
 

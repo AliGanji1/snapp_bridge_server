@@ -1,12 +1,9 @@
-from datetime import timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from snapp_bridge.config import Settings
-from snapp_bridge.database import utc_now
 from snapp_bridge.errors import service_unavailable, session_not_found
 from snapp_bridge.models import AccountSession, SessionStatus
 from snapp_bridge.schemas import SessionPage, SessionView
@@ -23,8 +20,7 @@ def is_unique_violation(error: IntegrityError) -> bool:
 
 
 class SessionService:
-    def __init__(self, settings: Settings, security: CredentialSecurity) -> None:
-        self._settings = settings
+    def __init__(self, security: CredentialSecurity) -> None:
         self._security = security
 
     def view(self, row: AccountSession) -> SessionView:
@@ -33,7 +29,6 @@ class SessionService:
             phone_number=row.phone_number,
             code=self._security.decrypt(row.encrypted_code),
             status=row.status,
-            code_expires_at=row.code_expires_at,
             failed_attempt_count=row.failed_attempt_count,
             created_at=row.created_at,
             updated_at=row.updated_at,
@@ -142,7 +137,6 @@ class SessionService:
     def _set_code(self, row: AccountSession, code: str) -> None:
         row.code_hash = self._security.digest("code", code)
         row.encrypted_code = self._security.encrypt(code)
-        row.code_expires_at = utc_now() + timedelta(seconds=self._settings.access_code_ttl_seconds)
         row.access_version = uuid4()
         row.failed_attempt_count = 0
         row.failed_attempt_expires_at = None

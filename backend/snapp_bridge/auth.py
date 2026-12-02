@@ -12,10 +12,6 @@ from snapp_bridge.schemas import AdminLogin, AdminToken
 from snapp_bridge.security import CredentialSecurity, PasswordSecurity
 
 
-def normalize_username(username: str) -> str:
-    return username.strip().casefold()
-
-
 def invalid_admin_token() -> ApiError:
     return ApiError(
         401,
@@ -44,13 +40,11 @@ class AdminAuth:
         await self._cache.consume("admin-attempt", fingerprint, max(20, limit), 60)
         await self._cache.check_failures("admin-auth", fingerprint, limit)
         async with db.begin():
-            admin = await db.scalar(
-                select(Admin).where(Admin.username == normalize_username(credentials.username))
-            )
+            admin = (await db.scalars(select(Admin))).one_or_none()
         password = credentials.password.get_secret_value()
         if not await self._passwords.verify(password, admin.hashed_password if admin else None):
             await self._cache.record_failure("admin-auth", fingerprint, limit, 300)
-            raise ApiError(401, "INVALID_CREDENTIALS", "The username or password is invalid.")
+            raise ApiError(401, "INVALID_CREDENTIALS", "The administrator password is invalid.")
         assert admin is not None
         await self._cache.clear_failures("admin-auth", fingerprint)
         token, expires_in = self._security.issue_jwt(

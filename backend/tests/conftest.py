@@ -19,9 +19,9 @@ from snapp_bridge.config import Settings
 from snapp_bridge.main import create_app
 from snapp_bridge.resources import Resources
 
-ADMIN_USERNAME = "admin"
 ADMIN_PASSWORD = "test-only-password"
-API_BASE_URL = "https://bridge.test"
+API_BASE_URL = "http://bridge.test"
+LAN_PANEL_ORIGIN = "http://192.168.1.20:5173"
 PHONE = "09123456789"
 
 
@@ -50,9 +50,8 @@ def settings(tmp_path: Path) -> Settings:
         jwt_secret=SecretStr("testing-jwt-secret-longer-than-thirty-two-bytes"),
         token_encryption_key=SecretStr(Fernet.generate_key().decode()),
         access_code_hmac_key=SecretStr("testing-hmac-secret-longer-than-thirty-two-bytes"),
-        bootstrap_admin_username=ADMIN_USERNAME,
         bootstrap_admin_password=SecretStr(ADMIN_PASSWORD),
-        https_required=True,
+        cors_allowed_origins=[LAN_PANEL_ORIGIN],
         enable_api_docs=False,
         access_failure_limit=3,
         access_lockout_seconds=2,
@@ -63,9 +62,15 @@ def settings(tmp_path: Path) -> Settings:
 
 
 @pytest.fixture
-async def harness(settings: Settings) -> AsyncIterator[Harness]:
+def migration_config(settings: Settings) -> Config:
     config = Config(Path(__file__).parents[1] / "alembic.ini")
     config.attributes["settings"] = settings
+    return config
+
+
+@pytest.fixture
+async def harness(settings: Settings, migration_config: Config) -> AsyncIterator[Harness]:
+    config = migration_config
     await to_thread.run_sync(command.upgrade, config, "head")
     assert await bootstrap_admin(settings) == 0
 
@@ -100,9 +105,7 @@ async def harness(settings: Settings) -> AsyncIterator[Harness]:
                 base_url=API_BASE_URL,
             ) as client,
         ):
-            login = await client.post(
-                "/api/admin/login", json={"username": ADMIN_USERNAME, "password": ADMIN_PASSWORD}
-            )
+            login = await client.post("/api/admin/login", json={"password": ADMIN_PASSWORD})
             assert login.status_code == 200, login.text
             yield Harness(
                 client=client,

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountSession } from '../api/admin';
+import { adminApiUrl } from '../api/config';
 import { App } from '../app';
 import fa from '../locales/fa.json';
 
@@ -15,11 +16,11 @@ const session = {
   updated_at: '2026-11-23T09:05:00Z',
   last_validated_at: null,
   failed_attempt_count: 0,
-  code_expires_at: '2099-11-24T09:05:00Z',
 } satisfies AccountSession;
 
 const start = { login_id: 'login-1', recipient: '*780*1551*1514033#', expires_in: 30, poll_interval: 3 };
 const fetchMock = vi.fn<typeof fetch>();
+const api = 'http://localhost:8000/api/admin';
 
 function json(data: unknown, status = 200, headers?: HeadersInit) {
   return Response.json(data, { status, headers });
@@ -63,15 +64,17 @@ describe('admin sign-in', () => {
     const user = userEvent.setup();
     openApp('/');
 
-    await user.type(await screen.findByRole('textbox', { name: fa.login.username }), 'admin');
-    await user.type(screen.getByLabelText(fa.login.password), 'test-password');
+    await user.type(await screen.findByLabelText(fa.login.password), 'test-password');
+    expect(screen.queryByRole('textbox')).toBeNull();
     await user.click(screen.getByRole('button', { name: fa.login.submit }));
     expect(await screen.findByRole('alert')).toHaveTextContent(fa.errors.INVALID_CREDENTIALS);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${api}/login`);
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe('{"password":"test-password"}');
 
     await user.click(screen.getByRole('button', { name: fa.login.submit }));
     expect(await screen.findByRole('heading', { name: fa.sessions.emptyTitle })).toBeVisible();
     const request = fetchMock.mock.calls[2];
-    expect(request?.[0]).toBe('/api/admin/sessions?limit=10&offset=0');
+    expect(request?.[0]).toBe(`${api}/sessions?limit=10&offset=0`);
     expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer test-admin-token');
   });
 
@@ -81,6 +84,26 @@ describe('admin sign-in', () => {
 
     expect(await screen.findByRole('heading', { name: fa.login.title })).toBeVisible();
     expect(sessionStorage.getItem('snapp-bridge.admin')).toBeNull();
+  });
+});
+
+describe('direct API configuration', () => {
+  it('uses the panel hostname and the configured port or an explicit origin', () => {
+    const port = document.createElement('meta');
+    port.name = 'bridge-api-port';
+    port.content = '9123';
+    document.head.append(port);
+    const origin = document.createElement('meta');
+    origin.name = 'bridge-api-origin';
+    origin.content = 'http://api.example.test:8040';
+    try {
+      expect(adminApiUrl('/login')).toBe('http://localhost:9123/api/admin/login');
+      document.head.append(origin);
+      expect(adminApiUrl('/login')).toBe('http://api.example.test:8040/api/admin/login');
+    } finally {
+      port.remove();
+      origin.remove();
+    }
   });
 });
 
@@ -110,7 +133,7 @@ describe('sessions dashboard', () => {
 
     expect(await screen.findByText(regenerated.code)).toBeVisible();
     expect(screen.queryByText(session.code)).toBeNull();
-    expect(fetchMock.mock.calls[2]?.[0]).toBe(`/api/admin/sessions/${session.id}/regenerate-code`);
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(`${api}/sessions/${session.id}/regenerate-code`);
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('POST');
   });
 
@@ -124,27 +147,50 @@ describe('sessions dashboard', () => {
     expect(await screen.findByRole('heading', { name: fa.sessions.emptyTitle })).toBeVisible();
   });
 
-  it('shows an expired code alongside an active session and confirms removal', async () => {
-    const expired = { ...session, code_expires_at: '2020-11-24T09:05:00Z' };
+  it('confirms removal and automatically dismisses feedback', async () => {
     fetchMock
-      .mockResolvedValueOnce(list([expired]))
+      .mockResolvedValueOnce(list([session]))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(list([]));
     const user = userEvent.setup();
     openApp('/', true);
 
-    expect(await screen.findByText(fa.sessions.codeExpired)).toBeVisible();
-    expect(screen.getByText(fa.sessions.active)).toBeVisible();
-    expect(screen.getByRole('button', { name: fa.sessions.codeExpiredAction })).toBeEnabled();
+    expect(await screen.findByText(fa.sessions.active)).toBeVisible();
     await user.click(screen.getByRole('button', { name: fa.actions.delete.title }));
     const confirmation = await screen.findByRole('dialog', { name: fa.actions.delete.title });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    await user.click(within(confirmation).getByRole('button', { name: fa.common.confirm }));
+    vi.useFakeTimers();
+    await act(async () => { fireEvent.click(within(confirmation).getByRole('button', { name: fa.common.confirm })); });
 
-    expect(await screen.findByText(fa.actions.delete.success)).toBeVisible();
-    expect(await screen.findByRole('heading', { name: fa.sessions.emptyTitle })).toBeVisible();
-    expect(fetchMock.mock.calls[1]?.[0]).toBe(`/api/admin/sessions/${session.id}`);
+    const notice = screen.getByText(fa.actions.delete.success).closest('[role="status"]');
+    expect(notice).toHaveAttribute('aria-hidden', 'false');
+    expect(screen.getByRole('heading', { name: fa.sessions.emptyTitle })).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(4200); });
+    expect(notice).toHaveAttribute('aria-hidden', 'true');
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`${api}/sessions/${session.id}`);
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('DELETE');
+  });
+
+  it('uses document copy when the browser clipboard is unavailable', async () => {
+    const copy = vi.fn(() => {
+      expect(document.activeElement).toHaveValue(session.code);
+      return true;
+    });
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: copy });
+    fetchMock.mockResolvedValueOnce(list([session]));
+    openApp('/', true);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: fa.common.copyCode }));
+      expect(copy).toHaveBeenCalledWith('copy');
+      expect(document.body.querySelector('textarea')).toBeNull();
+      expect(screen.getByText(fa.common.copied)).toBeInTheDocument();
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+      Reflect.deleteProperty(document, 'execCommand');
+    }
   });
 });
 
@@ -160,12 +206,12 @@ describe('session creation', () => {
 
     await enterPhone('+۹۸ ۹۱۲ ۳۴۵ ۶۷۸۹');
     expect(screen.getByText(start.recipient)).toBeVisible();
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/admin/sessions/otp/start');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${api}/sessions/otp/start`);
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe('{"phone_number":"09123456789"}');
 
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(screen.getByText(fa.create.reconnecting)).toBeVisible();
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/admin/sessions/otp/login-1/poll');
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`${api}/sessions/otp/login-1/poll`);
 
     await act(async () => { await vi.advanceTimersByTimeAsync(3999); });
     expect(fetchMock).toHaveBeenCalledTimes(2);

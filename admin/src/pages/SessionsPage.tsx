@@ -6,16 +6,17 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { AccountPage, AccountSession, SessionAction } from '../api/admin';
 import { useAdminApi } from '../api/auth';
-import { CopyValue, ErrorNotice, Loading, Spinner } from '../components/ui';
+import { CopyValue, ErrorNotice, Loading, SizeTransition, Spinner } from '../components/ui';
 import { errorMessage, formatDate, formatNumber, maskPhone } from '../format';
 import fa from '../locales/fa.json';
 
 const pageSize = 10;
+const noticeDuration = 4200;
 
 const actionText = fa.actions satisfies Record<SessionAction, { title: string; description: string; success: string }>;
 
 type SessionDialog = { kind: 'detail' | SessionAction; session: AccountSession };
-type PageState = { status: 'loading' } | { status: 'ready'; page: AccountPage } | { status: 'failed'; message: string };
+type PageState = { loading: boolean; page: AccountPage | null; error: string | null };
 type DetailState = { status: 'loading' } | { status: 'ready'; session: AccountSession } | { status: 'failed'; message: string };
 
 function Status({ session }: { session: AccountSession }) {
@@ -26,11 +27,7 @@ function Status({ session }: { session: AccountSession }) {
   );
 }
 
-function hasExpired(session: AccountSession): boolean {
-  return Date.parse(session.code_expires_at) <= Date.now();
-}
-
-function SessionDetail({ id, onRegenerate }: { id: AccountSession['id']; onRegenerate: (session: AccountSession) => void }) {
+function SessionDetail({ id }: { id: AccountSession['id'] }) {
   const api = useAdminApi();
   const [detail, setDetail] = useState<DetailState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -60,43 +57,39 @@ function SessionDetail({ id, onRegenerate }: { id: AccountSession['id']; onRegen
 
   const { session } = detail;
   return (
-    <>
-      <dl className="session-detail">
-        <div><dt>{fa.common.phone}</dt><dd><bdi dir="ltr" className="digits">{session.phone_number}</bdi></dd></div>
-        <div><dt>{fa.sessions.sessionStatus}</dt><dd><Status session={session} /></dd></div>
-        <div><dt>{fa.common.accessCode}</dt><dd><CopyValue key={session.code} value={session.code} label={fa.common.copyCode} /></dd></div>
-        <div><dt>{fa.common.codeExpiry}</dt><dd>{formatDate(session.code_expires_at)}</dd></div>
-        <div><dt>{fa.sessions.sessionCreatedAt}</dt><dd>{formatDate(session.created_at)}</dd></div>
-        <div><dt>{fa.sessions.updatedAt}</dt><dd>{formatDate(session.updated_at)}</dd></div>
-        <div><dt>{fa.sessions.lastValidatedAt}</dt><dd>{formatDate(session.last_validated_at)}</dd></div>
-        <div><dt>{fa.sessions.failedAttempts}</dt><dd>{formatNumber(session.failed_attempt_count)}</dd></div>
-      </dl>
-      {hasExpired(session) && (
-        <div className="detail-expired">
-          <span>{fa.sessions.codeExpired}</span>
-          <button type="button" className="button button-secondary" onClick={() => onRegenerate(session)}>
-            <RotateCw size={17} aria-hidden="true" /> {actionText['regenerate-code'].title}
-          </button>
-        </div>
-      )}
-    </>
+    <dl className="session-detail appear">
+      <div><dt>{fa.common.phone}</dt><dd><bdi dir="ltr" className="digits">{session.phone_number}</bdi></dd></div>
+      <div><dt>{fa.sessions.sessionStatus}</dt><dd><Status session={session} /></dd></div>
+      <div><dt>{fa.common.accessCode}</dt><dd><CopyValue key={session.code} value={session.code} label={fa.common.copyCode} /></dd></div>
+      <div><dt>{fa.sessions.sessionCreatedAt}</dt><dd>{formatDate(session.created_at)}</dd></div>
+      <div><dt>{fa.sessions.updatedAt}</dt><dd>{formatDate(session.updated_at)}</dd></div>
+      <div><dt>{fa.sessions.lastValidatedAt}</dt><dd>{formatDate(session.last_validated_at)}</dd></div>
+      <div><dt>{fa.sessions.failedAttempts}</dt><dd>{formatNumber(session.failed_attempt_count)}</dd></div>
+    </dl>
   );
 }
 
 export function SessionsPage() {
   const api = useAdminApi();
-  const [state, setState] = useState<PageState>({ status: 'loading' });
+  const [state, setState] = useState<PageState>({ loading: true, page: null, error: null });
   const [offset, setOffset] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [dialog, setDialog] = useState<SessionDialog | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState({ text: '', visible: false });
   const mutation = useRef(false);
   const dialogTrigger = useRef<HTMLButtonElement | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
 
-  const page = state.status === 'ready' ? state.page : null;
+  const { page, loading, error } = state;
+
+  useEffect(() => {
+    if (!notice.visible) return;
+    const timeout = window.setTimeout(() => setNotice((current) => ({ ...current, visible: false })), noticeDuration);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -107,20 +100,26 @@ export function SessionsPage() {
         setOffset(Math.max(0, Math.min(offset - pageSize, lastOffset)));
         return;
       }
-      setState({ status: 'ready', page: response });
+      setState({ loading: false, page: response, error: null });
     }).catch((failure: unknown) => {
-      if (!controller.signal.aborted) setState({ status: 'failed', message: errorMessage(failure) });
+      if (!controller.signal.aborted) {
+        setState((current) => ({ ...current, loading: false, error: errorMessage(failure) }));
+      }
     });
     return () => controller.abort();
   }, [api, offset, refresh]);
 
+  function beginLoading() {
+    setState((current) => ({ ...current, loading: true, error: null }));
+  }
+
   function reload() {
-    setState({ status: 'loading' });
+    beginLoading();
     setRefresh((value) => value + 1);
   }
 
   function changePage(nextOffset: number) {
-    setState({ status: 'loading' });
+    beginLoading();
     setOffset(nextOffset);
   }
 
@@ -128,20 +127,26 @@ export function SessionsPage() {
     dialogTrigger.current = trigger;
     setDialogError(null);
     setDialog({ kind, session });
+    setDialogOpen(true);
   }
 
   async function confirmAction() {
-    if (!dialog || dialog.kind === 'detail' || mutation.current) return;
+    if (!dialog || !dialogOpen || dialog.kind === 'detail' || mutation.current) return;
     mutation.current = true;
     setBusy(true);
     setDialogError(null);
-    setNotice('');
     const { kind, session } = dialog;
     try {
-      if (kind === 'delete') await api.remove(session.id);
-      else await api.change(session.id, kind);
-      setDialog(null);
-      setNotice(actionText[kind].success);
+      const updated = kind === 'delete' ? await api.remove(session.id) : await api.change(session.id, kind);
+      setState((current) => {
+        if (!current.page) return current;
+        const items = updated
+          ? current.page.items.map((item) => item.id === session.id ? updated : item)
+          : current.page.items.filter((item) => item.id !== session.id);
+        return { ...current, page: { ...current.page, items, total: current.page.total - (updated ? 0 : 1) } };
+      });
+      setDialogOpen(false);
+      setNotice({ text: actionText[kind].success, visible: true });
       reload();
     } catch (failure) {
       setDialogError(errorMessage(failure));
@@ -161,86 +166,88 @@ export function SessionsPage() {
         <Link className="button button-primary" to="/sessions/new"><Plus size={20} aria-hidden="true" /> {fa.sessions.new}</Link>
       </section>
 
-      {notice && <p className="success-notice" role="status">{notice}</p>}
-      <section className="surface" aria-labelledby="list-heading" aria-busy={state.status === 'loading'}>
+      <p className={`notice-slot${notice.visible ? ' is-open' : ''}`} role="status" aria-hidden={!notice.visible}>
+        <span className="notice-clip"><span className="success-notice">{notice.text}</span></span>
+      </p>
+      <section className="surface" aria-labelledby="list-heading" aria-busy={loading}>
         <div className="surface-header">
           <div className="surface-title">
             <h2 id="list-heading">{fa.sessions.list}</h2>
             {page && <span className="count-label">{formatNumber(page.total)} {fa.common.sessionNoun}</span>}
           </div>
-          <button type="button" className="button button-quiet" onClick={reload} disabled={state.status === 'loading'}>
-            <RefreshCw size={17} aria-hidden="true" /> {fa.sessions.refresh}
+          <button type="button" className="button button-refresh" onClick={reload} disabled={loading}>
+            {loading ? <Spinner size={17} /> : <RefreshCw size={17} aria-hidden="true" />} {fa.sessions.refresh}
           </button>
         </div>
 
-        {state.status === 'loading' && <Loading>{fa.sessions.loading}</Loading>}
-        {state.status === 'failed' && (
-          <div className="state-panel">
-            <ErrorNotice>{state.message}</ErrorNotice>
-            <button type="button" className="button button-secondary" onClick={reload}>{fa.common.retry}</button>
-          </div>
-        )}
-        {page?.items.length === 0 && (
-          <div className="state-panel empty-state">
-            <span className="state-icon"><Inbox size={28} strokeWidth={1.7} aria-hidden="true" /></span>
-            <h3>{fa.sessions.emptyTitle}</h3>
-            <p className="muted">{fa.sessions.emptyDescription}</p>
-            <Link className="button button-secondary" to="/sessions/new">{fa.sessions.firstSession}</Link>
-          </div>
-        )}
-        {page && page.items.length > 0 && (
-          <>
-            <table className="sessions-table" role="table">
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th scope="col">{fa.common.phone}</th>
-                  <th scope="col">{fa.common.accessCode}</th>
-                  <th scope="col">{fa.sessions.status}</th>
-                  <th scope="col">{fa.sessions.createdAt}</th>
-                  <th scope="col">{fa.sessions.actions}</th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                {page.items.map((session) => {
-                  const toggle = session.status === 'active' ? 'deactivate' : 'activate';
-                  const ToggleIcon = toggle === 'activate' ? CirclePlay : CirclePause;
-                  const expired = hasExpired(session);
-                  const regenerateLabel = expired ? fa.sessions.codeExpiredAction : actionText['regenerate-code'].title;
-                  return (
-                    <tr key={session.id} role="row">
-                      <td role="cell"><span className="mobile-table-label" aria-hidden="true">{fa.common.phone}</span><bdi dir="ltr" className="digits phone-cell">{maskPhone(session.phone_number)}</bdi></td>
-                      <td role="cell"><span className="mobile-table-label" aria-hidden="true">{fa.common.accessCode}</span><CopyValue key={session.code} value={session.code} label={fa.common.copyCode} />{expired && <span className="expired-note">{fa.sessions.codeExpired}</span>}</td>
-                      <td role="cell"><span className="mobile-table-label" aria-hidden="true">{fa.sessions.status}</span><Status session={session} /></td>
-                      <td role="cell"><span className="mobile-table-label" aria-hidden="true">{fa.sessions.createdAt}</span><span className="date-cell">{formatDate(session.created_at)}</span></td>
-                      <td role="cell">
-                        <span className="mobile-table-label" aria-hidden="true">{fa.sessions.actions}</span>
-                        <div className="row-actions">
-                          <button type="button" className="icon-button" aria-label={fa.sessions.details} title={fa.sessions.details} onClick={(event) => showDialog('detail', session, event.currentTarget)}><Eye size={18} aria-hidden="true" /></button>
-                          <button type="button" className={`icon-button${expired ? ' icon-button-expired' : ''}`} aria-label={regenerateLabel} title={regenerateLabel} onClick={(event) => showDialog('regenerate-code', session, event.currentTarget)}><RotateCw size={18} aria-hidden="true" /></button>
-                          <button type="button" className="icon-button" aria-label={actionText[toggle].title} title={actionText[toggle].title} onClick={(event) => showDialog(toggle, session, event.currentTarget)}><ToggleIcon size={18} aria-hidden="true" /></button>
-                          <button type="button" className="icon-button icon-button-danger" aria-label={actionText.delete.title} title={actionText.delete.title} onClick={(event) => showDialog('delete', session, event.currentTarget)}><Trash2 size={18} aria-hidden="true" /></button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {page.total > pageSize && (
-              <nav className="pagination" aria-label={fa.sessions.pages}>
-                <button type="button" className="button button-quiet" disabled={page.offset === 0} onClick={() => changePage(Math.max(0, page.offset - pageSize))}><ArrowRight size={17} aria-hidden="true" /> {fa.sessions.previousPage}</button>
-                <span>{fa.sessions.range
-                  .replace('{start}', formatNumber(page.offset + 1))
-                  .replace('{end}', formatNumber(page.offset + page.items.length))
-                  .replace('{total}', formatNumber(page.total))}</span>
-                <button type="button" className="button button-quiet" disabled={page.offset + page.items.length >= page.total} onClick={() => changePage(page.offset + pageSize)}>{fa.sessions.nextPage} <ArrowLeft size={17} aria-hidden="true" /></button>
-              </nav>
-            )}
-          </>
-        )}
+        <SizeTransition>
+          {loading && (!page || page.items.length === 0) && <Loading>{fa.sessions.loading}</Loading>}
+          {error && (
+            <div className={page?.items.length ? 'list-error appear' : 'state-panel appear'}>
+              <ErrorNotice>{error}</ErrorNotice>
+              <button type="button" className="button button-secondary" onClick={reload}>{fa.common.retry}</button>
+            </div>
+          )}
+          {!loading && !error && page?.items.length === 0 && (
+            <div className="state-panel empty-state appear">
+              <span className="state-icon"><Inbox size={28} strokeWidth={1.7} aria-hidden="true" /></span>
+              <h3>{fa.sessions.emptyTitle}</h3>
+              <p className="muted">{fa.sessions.emptyDescription}</p>
+              <Link className="button button-secondary" to="/sessions/new">{fa.sessions.firstSession}</Link>
+            </div>
+          )}
+          {page && page.items.length > 0 && (
+            <>
+              <table className="sessions-table" role="table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col">{fa.common.phone}</th>
+                    <th scope="col">{fa.common.accessCode}</th>
+                    <th scope="col">{fa.sessions.status}</th>
+                    <th scope="col">{fa.sessions.createdAt}</th>
+                    <th scope="col">{fa.sessions.actions}</th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {page.items.map((session) => {
+                    const toggle = session.status === 'active' ? 'deactivate' : 'activate';
+                    const ToggleIcon = toggle === 'activate' ? CirclePlay : CirclePause;
+                    return (
+                      <tr key={session.id} role="row" className="appear">
+                        <td role="cell"><span className="mobile-table-label" aria-hidden="true">{fa.common.phone}</span><bdi dir="ltr" className="digits phone-cell">{maskPhone(session.phone_number)}</bdi></td>
+                        <td role="cell"><span className="mobile-table-label" aria-hidden="true">{fa.common.accessCode}</span><CopyValue key={session.code} value={session.code} label={fa.common.copyCode} /></td>
+                        <td role="cell"><span className="mobile-table-label" aria-hidden="true">{fa.sessions.status}</span><Status session={session} /></td>
+                        <td role="cell"><span className="mobile-table-label" aria-hidden="true">{fa.sessions.createdAt}</span><span className="date-cell">{formatDate(session.created_at)}</span></td>
+                        <td role="cell">
+                          <span className="mobile-table-label" aria-hidden="true">{fa.sessions.actions}</span>
+                          <div className="row-actions">
+                            <button type="button" className="icon-button icon-button-view" disabled={loading} aria-label={fa.sessions.details} title={fa.sessions.details} onClick={(event) => showDialog('detail', session, event.currentTarget)}><Eye size={18} aria-hidden="true" /></button>
+                            <button type="button" className="icon-button icon-button-regenerate" disabled={loading} aria-label={actionText['regenerate-code'].title} title={actionText['regenerate-code'].title} onClick={(event) => showDialog('regenerate-code', session, event.currentTarget)}><RotateCw size={18} aria-hidden="true" /></button>
+                            <button type="button" className="icon-button icon-button-toggle" disabled={loading} aria-label={actionText[toggle].title} title={actionText[toggle].title} onClick={(event) => showDialog(toggle, session, event.currentTarget)}><ToggleIcon size={18} aria-hidden="true" /></button>
+                            <button type="button" className="icon-button icon-button-danger" disabled={loading} aria-label={actionText.delete.title} title={actionText.delete.title} onClick={(event) => showDialog('delete', session, event.currentTarget)}><Trash2 size={18} aria-hidden="true" /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {page.total > pageSize && (
+                <nav className="pagination" aria-label={fa.sessions.pages}>
+                  <button type="button" className="button button-quiet" disabled={loading || page.offset === 0} onClick={() => changePage(Math.max(0, page.offset - pageSize))}><ArrowRight size={17} aria-hidden="true" /> {fa.sessions.previousPage}</button>
+                  <span>{fa.sessions.range
+                    .replace('{start}', formatNumber(page.offset + 1))
+                    .replace('{end}', formatNumber(page.offset + page.items.length))
+                    .replace('{total}', formatNumber(page.total))}</span>
+                  <button type="button" className="button button-quiet" disabled={loading || page.offset + page.items.length >= page.total} onClick={() => changePage(page.offset + pageSize)}>{fa.sessions.nextPage} <ArrowLeft size={17} aria-hidden="true" /></button>
+                </nav>
+              )}
+            </>
+          )}
+        </SizeTransition>
       </section>
 
-      <Dialog.Root open={dialog !== null} onOpenChange={(open) => { if (!open && !busy) setDialog(null); }}>
+      <Dialog.Root open={dialogOpen} onOpenChange={(open) => { if (!open && !busy) setDialogOpen(false); }}>
         {dialog && (
           <Dialog.Portal>
             <Dialog.Overlay className="dialog-overlay" />
@@ -249,7 +256,7 @@ export function SessionsPage() {
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
                 const trigger = dialogTrigger.current;
-                if (trigger?.isConnected) trigger.focus();
+                if (trigger?.isConnected && !trigger.disabled) trigger.focus();
                 else heading.current?.focus();
               }}
               onEscapeKeyDown={(event) => { if (busy) event.preventDefault(); }}
@@ -262,18 +269,20 @@ export function SessionsPage() {
               <Dialog.Description className="muted">
                 {dialog.kind === 'detail' ? fa.sessions.detailsDescription : actionText[dialog.kind].description}
               </Dialog.Description>
-              {dialog.kind === 'detail' ? <SessionDetail key={dialog.session.id} id={dialog.session.id} onRegenerate={(session) => setDialog({ kind: 'regenerate-code', session })} /> : (
-                <>
-                  <p className="confirm-account">{fa.common.phone} <bdi dir="ltr" className="digits">{maskPhone(dialog.session.phone_number)}</bdi></p>
-                  {dialogError && <ErrorNotice>{dialogError}</ErrorNotice>}
-                  <div className="dialog-actions">
-                    <Dialog.Close asChild><button type="button" className="button button-secondary" disabled={busy}>{fa.common.cancel}</button></Dialog.Close>
-                    <button type="button" className={`button ${dialog.kind === 'delete' ? 'button-danger' : 'button-primary'}`} disabled={busy} onClick={() => { void confirmAction(); }}>
-                      {busy && <Spinner size={17} />}{busy ? fa.common.processing : fa.common.confirm}
-                    </button>
-                  </div>
-                </>
-              )}
+              <SizeTransition>
+                {dialog.kind === 'detail' ? <SessionDetail key={dialog.session.id} id={dialog.session.id} /> : (
+                  <>
+                    <p className="confirm-account">{fa.common.phone} <bdi dir="ltr" className="digits">{maskPhone(dialog.session.phone_number)}</bdi></p>
+                    {dialogError && <ErrorNotice>{dialogError}</ErrorNotice>}
+                    <div className="dialog-actions">
+                      <Dialog.Close asChild><button type="button" className="button button-secondary" disabled={busy}>{fa.common.cancel}</button></Dialog.Close>
+                      <button type="button" className={`button ${dialog.kind === 'delete' ? 'button-danger' : 'button-primary'}`} disabled={busy} onClick={() => { void confirmAction(); }}>
+                        {busy && <Spinner size={17} />}{busy ? fa.common.processing : fa.common.confirm}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </SizeTransition>
             </Dialog.Content>
           </Dialog.Portal>
         )}

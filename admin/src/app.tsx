@@ -17,7 +17,7 @@ function AdminLayout() {
       <header className="app-header">
         <div className="shell app-header-inner">
           <Link to="/" className="brand-link" aria-label={fa.brand.sessionsLink}><Brand subtitle /></Link>
-          <button type="button" className="button button-quiet" onClick={signOut}>
+          <button type="button" className="button button-danger" onClick={signOut}>
             <LogOut size={18} aria-hidden="true" /> {fa.common.logout}
           </button>
         </div>

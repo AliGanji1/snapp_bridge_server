@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { adminApiUrl } from './config';
 
 const timestampSchema = z.iso.datetime({ offset: true });
 
@@ -6,7 +7,6 @@ const sessionSchema = z.object({
   id: z.string().min(1),
   phone_number: z.string(),
   code: z.string().regex(/^[0-9]{10}$/),
-  code_expires_at: timestampSchema,
   status: z.enum(['active', 'inactive']),
   created_at: timestampSchema,
   updated_at: timestampSchema,
@@ -89,7 +89,7 @@ async function request<T>(path: string, schema: z.ZodType<T>, options: RequestOp
   let response: Response;
   let payload: unknown;
   try {
-    response = await fetch(`/api/admin${path}`, {
+    response = await fetch(adminApiUrl(path), {
       method: options.method ?? 'GET',
       body: options.body ? JSON.stringify(options.body) : undefined,
       headers,
@@ -120,8 +120,8 @@ async function request<T>(path: string, schema: z.ZodType<T>, options: RequestOp
   return result.data;
 }
 
-export function login(username: string, password: string): Promise<LoginResponse> {
-  return request('/login', loginSchema, { method: 'POST', body: { username, password } });
+export function login(password: string): Promise<LoginResponse> {
+  return request('/login', loginSchema, { method: 'POST', body: { password } });
 }
 
 export function createAdminApi(token: string, onAuthExpired: () => void) {

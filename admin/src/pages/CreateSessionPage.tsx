@@ -5,8 +5,8 @@ import { Link } from 'react-router-dom';
 import { ApiError } from '../api/admin';
 import type { AccountSession, OtpStart } from '../api/admin';
 import { useAdminApi } from '../api/auth';
-import { CopyValue, ErrorNotice, Spinner } from '../components/ui';
-import { errorMessage, formatDate, formatNumber, normalizePhone } from '../format';
+import { CopyValue, ErrorNotice, SizeTransition, Spinner } from '../components/ui';
+import { errorMessage, formatNumber, normalizePhone } from '../format';
 import fa from '../locales/fa.json';
 
 type FlowStep = { kind: 'phone' } | { kind: 'verify'; login: OtpStart; expiresAt: number; phone: string } | { kind: 'done'; session: AccountSession };
@@ -87,7 +87,7 @@ function OtpVerification({ step, onCompleted, onRestart }: {
   }, [api, onCompleted, step]);
 
   return (
-    <div className="form-stack">
+    <div className="form-stack appear">
       <div className="step-heading">
         <div className="state-icon"><Radio size={24} aria-hidden="true" /></div>
         <div>
@@ -166,36 +166,37 @@ export function CreateSessionPage() {
         <li className={step.kind === 'done' ? 'current complete' : ''} aria-current={step.kind === 'done' ? 'step' : undefined}><span aria-hidden="true">{formatNumber(3)}</span> {fa.create.stepsCode}</li>
       </ol>
       <section className="surface flow-surface">
-        {step.kind === 'phone' && (
-          <form onSubmit={(event) => { void start(event); }} className="form-stack" noValidate>
-            <div className="step-heading">
-              <div className="state-icon"><Phone size={24} aria-hidden="true" /></div>
-              <div><h2>{fa.create.phoneTitle}</h2><p className="muted">{fa.create.phoneDescription}</p></div>
+        <SizeTransition>
+          {step.kind === 'phone' && (
+            <form onSubmit={(event) => { void start(event); }} className="form-stack appear" noValidate>
+              <div className="step-heading">
+                <div className="state-icon"><Phone size={24} aria-hidden="true" /></div>
+                <div><h2>{fa.create.phoneTitle}</h2><p className="muted">{fa.create.phoneDescription}</p></div>
+              </div>
+              <label className="field">
+                <span>{fa.common.phone}</span>
+                <input type="tel" inputMode="tel" autoComplete="tel" value={phoneInput} dir="ltr" placeholder="09123456789" maxLength={28} disabled={busy} required aria-invalid={Boolean(error)} onChange={(event) => { setPhoneInput(event.target.value); setError(null); }} />
+              </label>
+              {error && <ErrorNotice>{error}</ErrorNotice>}
+              <div className="form-actions">
+                <button type="submit" className="button button-primary" disabled={busy}>
+                  {busy ? <Spinner size={18} /> : <ArrowRight size={18} aria-hidden="true" />}{busy ? fa.create.submitting : fa.create.submit}
+                </button>
+              </div>
+            </form>
+          )}
+          {step.kind === 'verify' && <OtpVerification step={step} onCompleted={complete} onRestart={() => setStep({ kind: 'phone' })} />}
+          {step.kind === 'done' && (
+            <div className="form-stack appear">
+              <div className="step-heading" role="status">
+                <div className="state-icon"><CircleCheck size={26} aria-hidden="true" /></div>
+                <div><h2>{fa.create.complete}</h2><p className="muted">{fa.create.completeDescription}</p></div>
+              </div>
+              <CopyValue value={step.session.code} label={fa.common.copyCode} prominent />
+              <div className="form-actions"><Link to="/" className="button button-primary">{fa.create.showSessions} <ArrowLeft size={18} aria-hidden="true" /></Link></div>
             </div>
-            <label className="field">
-              <span>{fa.common.phone}</span>
-              <input type="tel" inputMode="tel" autoComplete="tel" value={phoneInput} dir="ltr" placeholder="09123456789" maxLength={28} disabled={busy} required aria-invalid={Boolean(error)} onChange={(event) => { setPhoneInput(event.target.value); setError(null); }} />
-            </label>
-            {error && <ErrorNotice>{error}</ErrorNotice>}
-            <div className="form-actions">
-              <button type="submit" className="button button-primary" disabled={busy}>
-                {busy ? <Spinner size={18} /> : <ArrowLeft size={18} aria-hidden="true" />}{busy ? fa.create.submitting : fa.create.submit}
-              </button>
-            </div>
-          </form>
-        )}
-        {step.kind === 'verify' && <OtpVerification step={step} onCompleted={complete} onRestart={() => setStep({ kind: 'phone' })} />}
-        {step.kind === 'done' && (
-          <div className="form-stack">
-            <div className="step-heading" role="status">
-              <div className="state-icon"><CircleCheck size={26} aria-hidden="true" /></div>
-              <div><h2>{fa.create.complete}</h2><p className="muted">{fa.create.completeDescription}</p></div>
-            </div>
-            <CopyValue value={step.session.code} label={fa.common.copyCode} prominent />
-            <p className="muted">{fa.common.codeExpiry} <strong>{formatDate(step.session.code_expires_at)}</strong></p>
-            <div className="form-actions"><Link to="/" className="button button-primary">{fa.create.showSessions} <ArrowLeft size={18} aria-hidden="true" /></Link></div>
-          </div>
-        )}
+          )}
+        </SizeTransition>
       </section>
     </div>
   );

@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowLeft, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { login } from '../api/admin';
 import { useAuthentication } from '../api/auth';
-import { Brand, ErrorNotice, Spinner } from '../components/ui';
+import { Brand, ErrorNotice, SizeTransition, Spinner } from '../components/ui';
 import { errorMessage } from '../format';
 import fa from '../locales/fa.json';
 
@@ -21,14 +21,9 @@ export function LoginPage() {
     setBusy(true);
     setError(null);
     const form = new FormData(event.currentTarget);
-    const username = String(form.get('username')).trim();
     const password = String(form.get('password'));
     try {
-      if (!username) {
-        setError(fa.login.usernameRequired);
-        return;
-      }
-      signIn(await login(username, password));
+      signIn(await login(password));
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -44,26 +39,24 @@ export function LoginPage() {
         <div className="login-card">
           <h1>{fa.login.title}</h1>
           <p className="muted">{fa.login.description}</p>
-          <form className="form-stack" onSubmit={(event) => { void submit(event); }}>
-            <label className="field">
-              <span>{fa.login.username}</span>
-              <input name="username" autoComplete="username" dir="ltr" spellCheck={false} required maxLength={80} />
-            </label>
-            <label className="field" htmlFor="password">
-              <span>{fa.login.password}</span>
-            </label>
-            <div className="password-field">
-              <input id="password" type={passwordVisible ? 'text' : 'password'} name="password" autoComplete="current-password" dir="ltr" required maxLength={1024} />
-              <button type="button" className="icon-button" aria-label={passwordVisible ? fa.login.hidePassword : fa.login.showPassword} onClick={() => setPasswordVisible((value) => !value)}>
-                {passwordVisible ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+          <SizeTransition>
+            <form className="form-stack" onSubmit={(event) => { void submit(event); }}>
+              <label className="field" htmlFor="password">
+                <span>{fa.login.password}</span>
+              </label>
+              <div className="password-field">
+                <input id="password" type={passwordVisible ? 'text' : 'password'} name="password" autoComplete="current-password" dir="ltr" required maxLength={1024} disabled={busy} />
+                <button type="button" className="icon-button" aria-label={passwordVisible ? fa.login.hidePassword : fa.login.showPassword} disabled={busy} onClick={() => setPasswordVisible((value) => !value)}>
+                  {passwordVisible ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+                </button>
+              </div>
+              {error && <ErrorNotice>{error}</ErrorNotice>}
+              <button type="submit" className="button button-primary login-submit" disabled={busy}>
+                {busy ? <Spinner size={18} /> : <ArrowRight size={18} aria-hidden="true" />}
+                {busy ? fa.login.submitting : fa.login.submit}
               </button>
-            </div>
-            {error && <ErrorNotice>{error}</ErrorNotice>}
-            <button type="submit" className="button button-primary login-submit" disabled={busy}>
-              {busy ? <Spinner size={18} /> : <ArrowLeft size={18} aria-hidden="true" />}
-              {busy ? fa.login.submitting : fa.login.submit}
-            </button>
-          </form>
+            </form>
+          </SizeTransition>
         </div>
       </div>
       <aside className="login-aside" aria-hidden="true">

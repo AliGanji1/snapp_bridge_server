@@ -8,6 +8,3 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
-/ops/tls/
-/ops/local-ca/
-/ops/internal-tls/

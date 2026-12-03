@@ -24,9 +24,21 @@ function loadPort(name, fallback) {
 /** @param {string | undefined} value */
 function loadApiOrigin(value) {
   if (!value) return '';
-  const url = new URL(value);
-  if (!['http:', 'https:'].includes(url.protocol) || !/^[\w.:[\]-]+$/.test(url.hostname) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new Error('ADMIN_API_ORIGIN must be an HTTP or HTTPS origin');
+  const hint = 'ADMIN_API_ORIGIN must be an HTTP or HTTPS origin, optionally ending in /api';
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(hint);
+  }
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    !/^[\w.:[\]-]+$/.test(url.hostname) ||
+    url.username || url.password ||
+    !['/', '/api', '/api/'].includes(url.pathname) ||
+    url.search || url.hash
+  ) {
+    throw new Error(hint);
   }
   return url.origin;
 }
@@ -124,7 +136,7 @@ const server = createServer((request, response) => {
     return;
   }
 
-  const connect = apiOrigin || `http://*:${apiPort}`;
+  const connect = apiOrigin || `'self' http://*:${apiPort}`;
   response.setHeader('Content-Security-Policy', `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ${connect}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`);
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'no-referrer');

@@ -50,7 +50,11 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
       MYSQL_ROOT_HOST: localhost
     volumes:
-      - mysql-data:/var/lib/mysql
+      - type: bind
+        source: ./data/mysql_data
+        target: /var/lib/mysql
+        bind:
+          create_host_path: true
     networks: [data]
     healthcheck:
       test:
@@ -131,6 +135,3 @@ services:
 networks:
   data:
     internal: true
-
-volumes:
-  mysql-data:

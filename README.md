@@ -40,9 +40,76 @@ docker compose logs migrate backend admin
 
 با تنظیم `ENABLE_API_DOCS=true`، مستندات OpenAPI در مسیر `/api/docs` نمایش داده می‌شوند.
 
+## راه‌اندازی دامنه‌ها با Nginx در اوبونتو
+
+در این استقرار، Nginx روی همان میزبان اوبونتو اجرا می‌شود که سرویس‌های داکر روی آن فعال‌اند.
+
+| نشانی عمومی | مقصد روی میزبان |
+| --- | --- |
+| `snapp.melosik.ir` | پنل روی `127.0.0.1:8080` |
+| `snap.melosik.ir/api` | بک‌اند روی `127.0.0.1:8000/api` |
+
+برای هر دو دامنه رکورد `A` را روی آی‌پی عمومی سرور تنظیم کنید. اگر رکورد `AAAA` هم دارید، مطمئن شوید که از طریق آن نیز به سرور می‌رسید. پورت‌های ورودی `80` و `443` را در فایروال میزبان و ارائه‌دهندهٔ سرور باز کنید. پورت‌های مستقیم `8000` و `8080` را در فایروال ارائه‌دهنده به شبکهٔ موردنیاز محدود کنید. داکر ممکن است برای پورت‌های منتشرشده، قواعد UFW را دور بزند.
+
+### نصب و فعال‌سازی کانفیگ HTTP
+
+دستورهای زیر را از ریشهٔ مخزن روی سرور اجرا کنید. اگر UFW فعال است، `sudo ufw allow 'Nginx Full'` را هم اجرا کنید.
+
+```bash
+sudo apt update
+sudo apt install nginx certbot python3-certbot-nginx
+sudo systemctl enable --now nginx
+sudo install -m 0644 ops/nginx/snapp-bridge.conf.example /etc/nginx/sites-available/snapp-bridge
+sudo ln -s /etc/nginx/sites-available/snapp-bridge /etc/nginx/sites-enabled/snapp-bridge
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+نمونه، مسیر درخواست API را با همان پیشوند `/api` به بک‌اند می‌فرستد. برای آزمون مسیریابی، پنل باید پاسخ `200` بدهد و درخواست فهرست نشست‌ها بدون توکن باید پاسخ `401` بدهد. [نمونهٔ کانفیگ Nginx](ops/nginx/snapp-bridge.conf.example)
+
+```bash
+curl -I http://snapp.melosik.ir/
+curl -i http://snap.melosik.ir/api/admin/sessions
+```
+
+### صدور گواهی و انتقال به HTTPS
+
+پس از بررسی DNS و HTTP، با Certbot برای هر دو دامنه گواهی بگیرید. افزونهٔ Nginx فایل فعال روی سرور را برای HTTPS و انتقال HTTP به HTTPS تنظیم می‌کند.
+
+```bash
+sudo certbot --nginx --redirect -d snapp.melosik.ir -d snap.melosik.ir
+sudo nginx -t
+sudo certbot renew --dry-run
+systemctl list-timers certbot.timer
+```
+
+اگر زمان‌سنج تمدید فعال نیست، `sudo systemctl enable --now certbot.timer` را اجرا کنید. پس از صدور گواهی، تغییرات بعدی Nginx را در فایل نصب‌شدهٔ `/etc/nginx/sites-available/snapp-bridge` انجام دهید تا تنظیمات گواهی حفظ شوند.
+
+برای اینکه مرورگر پنل درخواست‌ها را به دامنهٔ جداگانهٔ API بفرستد، این دو مقدار را در فایل `.env` تنظیم کنید. پنل پیشوند `/api` را خودش به مبدأ API اضافه می‌کند.
+
+```dotenv
+ADMIN_API_ORIGIN=https://snap.melosik.ir
+CORS_ALLOWED_ORIGINS='["https://snapp.melosik.ir"]'
+```
+
+تغییر تنظیمات را با بازسازی کانتینرهای پنل و بک‌اند اعمال کنید و ارتباط میان دو دامنه را بررسی کنید.
+
+```bash
+docker compose up -d --no-deps --wait admin backend
+curl -I https://snapp.melosik.ir/
+curl -i -X OPTIONS https://snap.melosik.ir/api/admin/login \
+  -H 'Origin: https://snapp.melosik.ir' \
+  -H 'Access-Control-Request-Method: POST' \
+  -H 'Access-Control-Request-Headers: Content-Type'
+```
+
+در پاسخ آخر باید هدر `Access-Control-Allow-Origin: https://snapp.melosik.ir` دیده شود. بک‌اند در تنظیم فعلی، محدودیت نرخ درخواست‌های ورودی از Nginx را بر اساس آی‌پی اتصال پراکسی اعمال می‌کند.
+
 ## تنظیم برنامهٔ اندروید
 
 نشانی API سرور را در تنظیمات برنامه وارد کنید. برای دسترسی به میزبان از شبیه‌ساز استاندارد اندروید، از `10.0.2.2` استفاده کنید. روی دستگاه فیزیکی، آی‌پی سرور در شبکهٔ محلی و پورت API روی میزبان را وارد کنید.
+
+تنظیم `BRIDGE_API_URL` در نسخهٔ فعلی اندروید فقط نشانی HTTP می‌پذیرد.
 
 ```bash
 flutter run --dart-define=BRIDGE_API_URL=http://10.0.2.2:8000/api

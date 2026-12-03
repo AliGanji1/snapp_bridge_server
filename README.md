@@ -27,7 +27,7 @@ docker compose run --rm bootstrap
 
 برای اعمال پورت‌های جدید روی نصب موجود، `API_PORT=18000` و `ADMIN_PORT=18080` را در فایل `.env` تنظیم کنید. سپس از ریشهٔ مخزن، دستور `docker compose up -d --build --no-deps --wait backend admin` را اجرا کنید.
 
-پنل درخواست‌ها را مستقیماً به همان میزبانی می‌فرستد که در نوار نشانی مرورگر دیده می‌شود و برای پورت API از `API_PORT` استفاده می‌کند. اگر API نشانی جداگانه‌ای دارد، مبدأ کامل آن را مانند `http://api.example.com:18000` در `ADMIN_API_ORIGIN` تنظیم کنید. متغیر `CORS_ALLOWED_ORIGINS` یک آرایهٔ JSON می‌پذیرد. مقدار پیش‌فرض آن در کامپوز `["*"]` است تا پنل از نشانی‌های مختلف شبکهٔ محلی قابل استفاده باشد. برای محدود کردن درخواست‌های میان‌مبدأیی مرورگر به نشانی‌های مشخص، مبدأهای پنل را در این متغیر وارد کنید.
+در اتصال HTTP محلی، پنل از نام میزبان مرورگر و پورت `API_PORT` برای دسترسی به API استفاده می‌کند. هنگام باز کردن پنل با HTTPS، درخواست‌های `/api` به مبدأ خود پنل فرستاده می‌شوند. برای تعیین مبدأ به‌صورت صریح، `ADMIN_API_ORIGIN` را مثلاً روی `https://snapp.melosik.ir` یا `http://api.example.com:18000` تنظیم کنید. اگر انتهای نشانی `/api` باشد، پنل پیشوند را یک‌بار در نشانی درخواست درج می‌کند. متغیر `CORS_ALLOWED_ORIGINS` یک آرایهٔ JSON می‌پذیرد. مقدار پیش‌فرض آن در کامپوز `["*"]` است تا پنل از نشانی‌های مختلف شبکهٔ محلی قابل استفاده باشد. برای محدود کردن درخواست‌های میان‌مبدأیی مرورگر به نشانی‌های مشخص، مبدأهای پنل را در این متغیر وارد کنید.
 
 ```dotenv
 CORS_ALLOWED_ORIGINS='["http://192.168.1.20:18080","http://localhost:18080"]'
@@ -48,12 +48,21 @@ docker compose logs migrate backend admin
 
 | نشانی عمومی | مقصد روی میزبان |
 | --- | --- |
-| `snapp.melosik.ir` | پنل روی `127.0.0.1:18080` |
-| `snap.melosik.ir/api` | بک‌اند روی `127.0.0.1:18000/api` |
+| `snapp.melosik.ir/` | پنل روی `127.0.0.1:18080` |
+| `snapp.melosik.ir/api` | بک‌اند روی `127.0.0.1:18000/api` |
 
-اگر Nginx از قبل نصب است، فقط مقادیر `proxy_pass` را در کانفیگ فعال مطابق جدول تغییر دهید. سپس `sudo nginx -t` و `sudo systemctl reload nginx` را اجرا کنید.
+اگر Nginx و گواهی از قبل فعال‌اند، قطعهٔ زیر را داخل بلوک `server` دامنهٔ `snapp.melosik.ir` که روی پورت ۴۴۳ گوش می‌دهد قرار دهید. مسیر عمومی `location /` به پنل روی پورت `18080` می‌رود. پس از ذخیره، `sudo nginx -t` و `sudo systemctl reload nginx` را اجرا کنید.
 
-برای هر دو دامنه رکورد `A` را روی آی‌پی عمومی سرور تنظیم کنید. اگر رکورد `AAAA` هم دارید، مطمئن شوید که از طریق آن نیز به سرور می‌رسید. پورت‌های ورودی `80` و `443` را در فایروال میزبان و ارائه‌دهندهٔ سرور باز کنید. پورت‌های مستقیم `18000` و `18080` را در فایروال ارائه‌دهنده به شبکهٔ موردنیاز محدود کنید. داکر ممکن است برای پورت‌های منتشرشده، قواعد UFW را دور بزند.
+```nginx
+location ~ ^/api(/|$) {
+    proxy_pass http://127.0.0.1:18000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+رکورد `A` دامنهٔ `snapp.melosik.ir` را روی آی‌پی عمومی سرور تنظیم کنید. اگر رکورد `AAAA` هم دارید، مطمئن شوید که از طریق آن نیز به سرور می‌رسید. پورت‌های ورودی `80` و `443` را در فایروال میزبان و ارائه‌دهندهٔ سرور باز کنید. پورت‌های مستقیم `18000` و `18080` را در فایروال ارائه‌دهنده به شبکهٔ موردنیاز محدود کنید. داکر ممکن است برای پورت‌های منتشرشده، قواعد UFW را دور بزند.
 
 ### نصب و فعال‌سازی کانفیگ HTTP
 
@@ -73,15 +82,15 @@ sudo systemctl reload nginx
 
 ```bash
 curl -I http://snapp.melosik.ir/
-curl -i http://snap.melosik.ir/api/admin/sessions
+curl -i http://snapp.melosik.ir/api/admin/sessions
 ```
 
 ### صدور گواهی و انتقال به HTTPS
 
-پس از بررسی DNS و HTTP، با Certbot برای هر دو دامنه گواهی بگیرید. افزونهٔ Nginx فایل فعال روی سرور را برای HTTPS و انتقال HTTP به HTTPS تنظیم می‌کند.
+پس از بررسی DNS و HTTP، با Certbot گواهی بگیرید. افزونهٔ Nginx فایل فعال روی سرور را برای HTTPS و انتقال HTTP به HTTPS تنظیم می‌کند.
 
 ```bash
-sudo certbot --nginx --redirect -d snapp.melosik.ir -d snap.melosik.ir
+sudo certbot --nginx --redirect -d snapp.melosik.ir
 sudo nginx -t
 sudo certbot renew --dry-run
 systemctl list-timers certbot.timer
@@ -89,25 +98,23 @@ systemctl list-timers certbot.timer
 
 اگر زمان‌سنج تمدید فعال نیست، `sudo systemctl enable --now certbot.timer` را اجرا کنید. پس از صدور گواهی، تغییرات بعدی Nginx را در فایل نصب‌شدهٔ `/etc/nginx/sites-available/snapp-bridge` انجام دهید تا تنظیمات گواهی حفظ شوند.
 
-برای اینکه مرورگر پنل درخواست‌ها را به دامنهٔ جداگانهٔ API بفرستد، این دو مقدار را در فایل `.env` تنظیم کنید. پنل پیشوند `/api` را خودش به مبدأ API اضافه می‌کند.
+اگر دامنهٔ `snap.melosik.ir` هم برای کلاینت‌های قبلی فعال است، رکورد DNS آن را نیز روی همین سرور تنظیم کنید و هنگام صدور گواهی `-d snap.melosik.ir` را به دستور Certbot اضافه کنید.
+
+برای تعیین صریح نشانی API در فایل `.env`، به‌ویژه هنگام راه‌اندازی نسخهٔ قبلی پنل، مقدار زیر را وارد کنید. پنل خودش پیشوند `/api` را به این مبدأ اضافه می‌کند.
 
 ```dotenv
-ADMIN_API_ORIGIN=https://snap.melosik.ir
-CORS_ALLOWED_ORIGINS='["https://snapp.melosik.ir"]'
+ADMIN_API_ORIGIN=https://snapp.melosik.ir
 ```
 
-تغییر تنظیمات را با بازسازی کانتینرهای پنل و بک‌اند اعمال کنید و ارتباط میان دو دامنه را بررسی کنید.
+تغییر `.env` را با ایجاد دوبارهٔ کانتینر پنل اعمال کنید. پاسخ `401` با بدنهٔ JSON برای درخواست فهرست نشست‌ها بدون توکن نشان می‌دهد که مسیر API به بک‌اند می‌رسد.
 
 ```bash
-docker compose up -d --no-deps --wait admin backend
+docker compose up -d --no-deps --wait admin
 curl -I https://snapp.melosik.ir/
-curl -i -X OPTIONS https://snap.melosik.ir/api/admin/login \
-  -H 'Origin: https://snapp.melosik.ir' \
-  -H 'Access-Control-Request-Method: POST' \
-  -H 'Access-Control-Request-Headers: Content-Type'
+curl -i https://snapp.melosik.ir/api/admin/sessions
 ```
 
-در پاسخ آخر باید هدر `Access-Control-Allow-Origin: https://snapp.melosik.ir` دیده شود. بک‌اند در تنظیم فعلی، محدودیت نرخ درخواست‌های ورودی از Nginx را بر اساس آی‌پی اتصال پراکسی اعمال می‌کند.
+بک‌اند در تنظیم فعلی، محدودیت نرخ درخواست‌های ورودی از Nginx را بر اساس آی‌پی اتصال پراکسی اعمال می‌کند.
 
 ## تنظیم برنامهٔ اندروید
 

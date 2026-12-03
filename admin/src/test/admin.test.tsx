@@ -20,7 +20,7 @@ const session = {
 
 const start = { login_id: 'login-1', recipient: '*780*1551*1514033#', expires_in: 30, poll_interval: 3 };
 const fetchMock = vi.fn<typeof fetch>();
-const api = 'http://localhost:8000/api/admin';
+const api = 'http://localhost:18000/api/admin';
 
 function json(data: unknown, status = 200, headers?: HeadersInit) {
   return Response.json(data, { status, headers });

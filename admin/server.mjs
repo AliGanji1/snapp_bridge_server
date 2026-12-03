@@ -32,7 +32,7 @@ function loadApiOrigin(value) {
 }
 
 const apiOrigin = loadApiOrigin(process.env.ADMIN_API_ORIGIN);
-const apiPort = loadPort('ADMIN_API_PORT', 8000);
+const apiPort = loadPort('ADMIN_API_PORT', 18000);
 const httpPort = loadPort('ADMIN_HTTP_PORT', 8080);
 const contentTypes = new Map([
   ['.css', 'text/css; charset=utf-8'], ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'],

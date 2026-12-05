@@ -15,6 +15,7 @@ from snapp_bridge.otp import OtpService
 from snapp_bridge.security import CredentialSecurity, PasswordSecurity
 from snapp_bridge.sessions import SessionService
 from snapp_bridge.upstream import SnappClient
+from snapp_bridge.vouchers import VoucherService
 
 
 @dataclass(slots=True)
@@ -25,6 +26,7 @@ class Resources:
     sessions: SessionService
     otp: OtpService
     access: AccessService
+    vouchers: VoucherService
 
 
 @asynccontextmanager
@@ -49,13 +51,15 @@ async def open_resources(
             security = CredentialSecurity(settings)
             cache = Cache(redis)
             sessions = SessionService(security)
+            upstream = SnappClient(http, settings)
             yield Resources(
                 database=database,
                 redis=redis,
                 auth=AdminAuth(settings, cache, security, PasswordSecurity()),
                 sessions=sessions,
-                otp=OtpService(settings, cache, SnappClient(http, settings), sessions),
+                otp=OtpService(settings, cache, upstream, sessions),
                 access=AccessService(settings, cache, security),
+                vouchers=VoucherService(settings, cache, upstream, sessions, security),
             )
     finally:
         try:

@@ -13,6 +13,7 @@ from snapp_bridge.resources import Resources
 from snapp_bridge.schemas import (
     AccessStatus,
     AdminLogin,
+    AdminPasswordChange,
     AdminToken,
     CheckAccess,
     ErrorResponse,
@@ -21,6 +22,7 @@ from snapp_bridge.schemas import (
     OtpPoll,
     SessionPage,
     SessionView,
+    SessionVouchers,
     StartOtp,
     ValidateCode,
 )
@@ -71,6 +73,20 @@ async def login(
     return await current.auth.login(db, body, client_ip(request))
 
 
+@admin.patch(
+    "/password",
+    status_code=204,
+    response_class=Response,
+    responses={403: {"model": ErrorResponse, "description": "Current password is invalid"}},
+)
+async def change_password(
+    body: AdminPasswordChange, admin_id: AdminIdentity, db: Database, current: CurrentResources
+) -> Response:
+    await current.auth.change_password(db, admin_id, body)
+    logger.info("admin_password_changed", extra={"admin_id": str(admin_id)})
+    return Response(status_code=204)
+
+
 @admin.get("/sessions")
 async def list_sessions(
     _: AdminIdentity,
@@ -115,6 +131,23 @@ async def get_session(
 ) -> SessionView:
     async with db.begin():
         return current.sessions.view(await current.sessions.get(db, session_id))
+
+
+@admin.get(
+    "/sessions/{session_id}/vouchers",
+    responses={
+        409: {"model": ErrorResponse, "description": "Snapp session credentials are invalid"},
+        502: {"model": ErrorResponse, "description": "Upstream voucher or refresh error"},
+    },
+)
+async def list_vouchers(
+    session_id: UUID,
+    _: AdminIdentity,
+    db: Database,
+    current: CurrentResources,
+    refresh: bool = False,
+) -> SessionVouchers:
+    return await current.vouchers.list(db, session_id, bypass_cache=refresh)
 
 
 @admin.post("/sessions/{session_id}/regenerate-code")

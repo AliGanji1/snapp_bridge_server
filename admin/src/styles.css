@@ -104,13 +104,15 @@ p { line-height: 1.85; }
   padding: 0;
   border-radius: 8px;
   border: 0;
-  background: transparent;
+  background: #f2f5f8;
   color: var(--muted);
   transition: background-color 140ms, color 140ms;
 }
 .icon-button:hover:not(:disabled) { background: #edf2f5; color: var(--ink); }
 .row-actions .icon-button-view { background: #e8eef8; color: #294975; }
 .row-actions .icon-button-view:hover:not(:disabled) { background: #dae6f5; }
+.row-actions .icon-button-vouchers { background: #eee9f8; color: #5d4182; }
+.row-actions .icon-button-vouchers:hover:not(:disabled) { background: #e6dcf3; }
 .row-actions .icon-button-regenerate { background: #e5f4ef; color: var(--primary); }
 .row-actions .icon-button-regenerate:hover:not(:disabled) { background: #d4eee4; }
 .row-actions .icon-button-toggle { background: #fff1d4; color: #78510a; }
@@ -189,13 +191,16 @@ p { line-height: 1.85; }
 .field input[type='tel'] { letter-spacing: .04em; }
 .field input::placeholder { color: #65758a; }
 .field input[aria-invalid='true'] { border-color: var(--danger); }
+.field-hint { color: var(--muted); font-size: .8rem; font-weight: 500; }
 .password-field { position: relative; margin-block-start: -11px; }
 .password-field input { padding-right: 45px; }
 .password-field button { position: absolute; inset: 7px 6px auto auto; }
 
 .shell { max-width: 1200px; margin-inline: auto; padding-inline: clamp(17px, 4vw, 36px); }
 .app-header { background: var(--surface); border-block-end: 1px solid var(--border); }
-.app-header-inner { min-height: 72px; display: flex; align-items: center; justify-content: space-between; }
+.app-header-inner { min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.app-header-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.app-header-actions a[aria-current='page'] { background: var(--primary-light); color: var(--primary); }
 .app-main { padding-block: clamp(29px, 5vw, 60px) 60px; }
 .page-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin-block-end: 28px; }
 .page-heading .muted, .create-heading .muted { margin-block-start: 5px; }
@@ -276,6 +281,9 @@ p { line-height: 1.85; }
 .copy-value-prominent .copy-feedback { flex-basis: 100%; max-inline-size: none; text-align: center; }
 
 .create-page { max-width: 654px; margin-inline: auto; }
+.password-page { max-width: 540px; margin-inline: auto; }
+.password-success { display: flex; align-items: center; gap: 8px; margin: 0; }
+.password-success svg { flex: none; }
 .back-link { display: inline-flex; align-items: center; gap: 7px; margin-block-end: 18px; color: var(--primary); font-size: .88rem; font-weight: 710; text-decoration: none; }
 .back-link:hover { text-decoration: underline; }
 .steps { display: flex; gap: 8px; padding: 0; margin-block: 23px 17px; list-style: none; }
@@ -318,6 +326,62 @@ p { line-height: 1.85; }
 .session-detail dt { color: var(--muted); }
 .session-detail dd { margin: 0; }
 
+.voucher-dialog { width: min(830px, calc(100% - 28px)); }
+.voucher-account { margin-inline-start: 5px; }
+.voucher-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.voucher-toolbar { display: flex; align-items: center; justify-content: end; gap: 12px; }
+.voucher-tabs {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px;
+  margin: -3px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.voucher-tab { flex: none; gap: 6px; padding-inline: 11px; background: #f5f7fa; color: var(--muted); }
+.voucher-tab:hover { background: #edf2f5; }
+.voucher-tab[aria-selected='true'] { background: var(--primary-light); border-color: #b4dbd0; color: var(--primary); }
+.voucher-icon { inline-size: 22px; block-size: 22px; flex: none; object-fit: contain; }
+.voucher-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.voucher-error .error-notice { flex: 1 1 220px; }
+.voucher-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 12px; }
+.voucher-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 9px;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  overflow-wrap: anywhere;
+}
+.voucher-venture { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .84rem; font-weight: 680; }
+.voucher-venture .voucher-icon { inline-size: 25px; block-size: 25px; }
+.voucher-badges { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 0; list-style: none; }
+.voucher-badges li { padding: 3px 9px; border-radius: 999px; background: var(--primary-light); color: var(--primary); font-size: .77rem; font-weight: 690; }
+.voucher-code {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: auto;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #f5f7fa;
+  color: var(--muted);
+  font-size: .83rem;
+}
+.voucher-code .copy-value { min-width: 0; grid-template-columns: minmax(0, max-content) max-content; }
+.voucher-code .icon-button { background: var(--surface); }
+.voucher-code .icon-button:hover:not(:disabled) { background: var(--primary-light); }
+.voucher-terms { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 7px 12px; margin: 0; }
+.voucher-terms > div { display: grid; gap: 2px; }
+.voucher-terms dt { color: var(--muted); font-size: .76rem; }
+.voucher-terms dd { margin: 0; font-weight: 740; font-size: .88rem; }
+.voucher-empty { min-height: 190px; border: 1px dashed var(--border); border-radius: 13px; }
+
 @media (max-width: 830px) {
   .sessions-table th, .sessions-table td { padding-inline: 10px; }
   .sessions-table th:first-child, .sessions-table td:first-child { padding-inline-start: 14px; }
@@ -330,6 +394,7 @@ p { line-height: 1.85; }
   .login-layout { grid-template-columns: 1fr; }
   .login-aside { display: none; }
   .login-content > .brand { inset-block-start: 26px; }
+  .app-header-actions .button { min-height: 40px; padding-inline: 8px; gap: 5px; font-size: .82rem; }
   .page-heading { flex-wrap: wrap; align-items: start; margin-block-end: 20px; }
   .surface-header { padding: 11px 13px; }
   .surface-title h2 { font-size: 1.06rem; }
@@ -348,7 +413,13 @@ p { line-height: 1.85; }
   .dialog-content .error-notice { margin-block-start: 8px; }
 }
 
+@media (max-width: 560px) {
+  .voucher-toolbar { flex-direction: column; align-items: stretch; gap: 9px; }
+  .voucher-toolbar .button-refresh { align-self: end; }
+}
+
 @media (max-width: 368px) {
+  .app-header-inner { flex-wrap: wrap; padding-block: 10px; gap: 8px; }
   .row-actions { gap: 1px; }
   .row-actions .icon-button { inline-size: 32px; }
   .surface-header .button-refresh { gap: 5px; }

@@ -374,6 +374,83 @@ async def test_direct_http_panel_cors(harness: Harness) -> None:
 
 
 @pytest.mark.asyncio
+async def test_admin_password_change_requires_current_password(
+    harness: Harness, settings: Settings
+) -> None:
+    path = "/api/admin/password"
+    new_password = "replacement-test-password"
+    body = {"current_password": ADMIN_PASSWORD, "new_password": new_password}
+
+    preflight = await harness.client.options(
+        path,
+        headers={
+            "Origin": LAN_PANEL_ORIGIN,
+            "Access-Control-Request-Method": "PATCH",
+            "Access-Control-Request-Headers": "authorization, content-type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert "PATCH" in preflight.headers["Access-Control-Allow-Methods"]
+    assert preflight.headers["Access-Control-Allow-Origin"] == LAN_PANEL_ORIGIN
+    assert_error(await harness.client.patch(path, json=body), 401, "INVALID_ADMIN_TOKEN")
+    assert_error(
+        await harness.client.patch(
+            path, headers=harness.auth, json={**body, "current_password": "wrong-password"}
+        ),
+        403,
+        "INVALID_CURRENT_PASSWORD",
+    )
+    assert_error(
+        await harness.client.patch(
+            path, headers=harness.auth, json={**body, "new_password": "short"}
+        ),
+        422,
+        "INVALID_REQUEST",
+    )
+
+    changed = await harness.client.patch(path, headers=harness.auth, json=body)
+    assert changed.status_code == 204, changed.text
+    assert changed.content == b""
+    assert changed.headers["Cache-Control"] == "no-store"
+    assert await bootstrap_admin(settings) == 0
+    async with harness.resources.database() as db:
+        saved_hash = await db.scalar(select(Admin.hashed_password))
+        assert saved_hash is not None and saved_hash.startswith("$argon2id$")
+        assert new_password not in saved_hash
+
+    login = "/api/admin/login"
+    assert_error(
+        await harness.client.post(login, json={"password": ADMIN_PASSWORD}),
+        401,
+        "INVALID_CREDENTIALS",
+    )
+    signed_in = await harness.client.post(login, json={"password": new_password})
+    assert signed_in.status_code == 200, signed_in.text
+    assert signed_in.json()["token_type"] == "bearer"
+
+
+@pytest.mark.asyncio
+async def test_only_one_concurrent_password_change_can_use_the_current_password(
+    harness: Harness,
+) -> None:
+    passwords = ["first-test-password", "second-test-password"]
+    results = await asyncio.gather(
+        *(
+            harness.client.patch(
+                "/api/admin/password",
+                json={"current_password": ADMIN_PASSWORD, "new_password": password},
+                headers=harness.auth,
+            )
+            for password in passwords
+        )
+    )
+    assert sorted(response.status_code for response in results) == [204, 403]
+    for response, password in zip(results, passwords, strict=True):
+        login = await harness.client.post("/api/admin/login", json={"password": password})
+        assert login.status_code == (200 if response.status_code == 204 else 401)
+
+
+@pytest.mark.asyncio
 async def test_invalid_upstream_response_is_sanitized(harness: Harness) -> None:
     harness.responses.append(httpx.Response(200, json={"access_token": UPSTREAM_ACCESS}))
     malformed = await harness.client.post(

@@ -56,5 +56,13 @@ def session_not_found() -> ApiError:
     return ApiError(404, "SESSION_NOT_FOUND", "The session was not found.")
 
 
+def invalid_session_credentials() -> ApiError:
+    return ApiError(
+        409,
+        "SESSION_CREDENTIALS_INVALID",
+        "The Snapp credentials are no longer valid. Recreate this session in the admin panel.",
+    )
+
+
 def service_unavailable() -> ApiError:
     return ApiError(503, "SERVICE_UNAVAILABLE", "The service is temporarily unavailable.")

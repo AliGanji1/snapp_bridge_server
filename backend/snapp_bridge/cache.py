@@ -1,14 +1,17 @@
 import secrets
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from typing import cast
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from redis.asyncio import Redis
+from redis.asyncio.lock import Lock
+from redis.exceptions import RedisError
 
 from snapp_bridge.errors import rate_limited
+from snapp_bridge.schemas import SessionVouchers
 
 _INCR_WINDOW = """
 local count = redis.call('INCR', KEYS[1])
@@ -84,6 +87,27 @@ class Cache:
 
     async def start_poll_interval(self, login_id: UUID, seconds: int) -> bool:
         return bool(await self.redis.set(f"bridge:otp-poll:{login_id}", "1", ex=seconds, nx=True))
+
+    async def read_vouchers(self, session_id: UUID) -> SessionVouchers | None:
+        with suppress(RedisError, ValidationError):
+            value = await self.redis.get(f"bridge:vouchers:{session_id}")
+            if value is not None:
+                return SessionVouchers.model_validate_json(value)
+        return None
+
+    async def save_vouchers(self, session_id: UUID, vouchers: SessionVouchers, ttl: int) -> None:
+        with suppress(RedisError):
+            await self.redis.set(
+                f"bridge:vouchers:{session_id}", vouchers.model_dump_json(), ex=ttl
+            )
+
+    def voucher_refresh_lock(self, session_id: UUID, seconds: float) -> Lock:
+        return self.redis.lock(
+            f"bridge:voucher-refresh:{session_id}",
+            timeout=seconds,
+            blocking_timeout=seconds,
+            raise_on_release_error=False,
+        )
 
     @asynccontextmanager
     async def poll_lock(self, login_id: UUID, seconds: int) -> AsyncIterator[bool]:

@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import {
-  ArrowLeft, ArrowRight, CirclePause, CirclePlay, Eye, Inbox, Plus, RefreshCw, RotateCw, Trash2, X,
+  ArrowLeft, ArrowRight, CirclePause, CirclePlay, Eye, Inbox, Plus, RefreshCw, RotateCw, TicketPercent, Trash2, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -9,13 +9,19 @@ import { useAdminApi } from '../api/auth';
 import { CopyValue, ErrorNotice, Loading, SizeTransition, Spinner } from '../components/ui';
 import { errorMessage, formatDate, formatNumber, maskPhone } from '../format';
 import fa from '../locales/fa.json';
+import { SessionVouchers } from './SessionVouchers';
 
 const pageSize = 10;
 const noticeDuration = 4200;
 
 const actionText = fa.actions satisfies Record<SessionAction, { title: string; description: string; success: string }>;
+const dialogText = {
+  ...actionText,
+  detail: { title: fa.sessions.details, description: fa.sessions.detailsDescription },
+  vouchers: { title: fa.vouchers.title },
+};
 
-type SessionDialog = { kind: 'detail' | SessionAction; session: AccountSession };
+type SessionDialog = { kind: keyof typeof dialogText; session: AccountSession };
 type PageState = { loading: boolean; page: AccountPage | null; error: string | null };
 type DetailState = { status: 'loading' } | { status: 'ready'; session: AccountSession } | { status: 'failed'; message: string };
 
@@ -131,7 +137,7 @@ export function SessionsPage() {
   }
 
   async function confirmAction() {
-    if (!dialog || !dialogOpen || dialog.kind === 'detail' || mutation.current) return;
+    if (!dialog || !dialogOpen || dialog.kind === 'detail' || dialog.kind === 'vouchers' || mutation.current) return;
     mutation.current = true;
     setBusy(true);
     setDialogError(null);
@@ -222,6 +228,7 @@ export function SessionsPage() {
                           <span className="mobile-table-label" aria-hidden="true">{fa.sessions.actions}</span>
                           <div className="row-actions">
                             <button type="button" className="icon-button icon-button-view" disabled={loading} aria-label={fa.sessions.details} title={fa.sessions.details} onClick={(event) => showDialog('detail', session, event.currentTarget)}><Eye size={18} aria-hidden="true" /></button>
+                            <button type="button" className="icon-button icon-button-vouchers" disabled={loading} aria-label={fa.vouchers.title} title={fa.vouchers.title} onClick={(event) => showDialog('vouchers', session, event.currentTarget)}><TicketPercent size={18} aria-hidden="true" /></button>
                             <button type="button" className="icon-button icon-button-regenerate" disabled={loading} aria-label={actionText['regenerate-code'].title} title={actionText['regenerate-code'].title} onClick={(event) => showDialog('regenerate-code', session, event.currentTarget)}><RotateCw size={18} aria-hidden="true" /></button>
                             <button type="button" className="icon-button icon-button-toggle" disabled={loading} aria-label={actionText[toggle].title} title={actionText[toggle].title} onClick={(event) => showDialog(toggle, session, event.currentTarget)}><ToggleIcon size={18} aria-hidden="true" /></button>
                             <button type="button" className="icon-button icon-button-danger" disabled={loading} aria-label={actionText.delete.title} title={actionText.delete.title} onClick={(event) => showDialog('delete', session, event.currentTarget)}><Trash2 size={18} aria-hidden="true" /></button>
@@ -252,7 +259,7 @@ export function SessionsPage() {
           <Dialog.Portal>
             <Dialog.Overlay className="dialog-overlay" />
             <Dialog.Content
-              className="dialog-content surface"
+              className={`dialog-content surface${dialog.kind === 'vouchers' ? ' voucher-dialog' : ''}`}
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
                 const trigger = dialogTrigger.current;
@@ -263,14 +270,18 @@ export function SessionsPage() {
               onPointerDownOutside={(event) => { if (busy) event.preventDefault(); }}
             >
               <div className="dialog-heading">
-                <Dialog.Title>{dialog.kind === 'detail' ? fa.sessions.details : actionText[dialog.kind].title}</Dialog.Title>
+                <Dialog.Title>{dialogText[dialog.kind].title}</Dialog.Title>
                 <Dialog.Close asChild><button type="button" className="icon-button" aria-label={fa.common.close} disabled={busy}><X size={21} aria-hidden="true" /></button></Dialog.Close>
               </div>
               <Dialog.Description className="muted">
-                {dialog.kind === 'detail' ? fa.sessions.detailsDescription : actionText[dialog.kind].description}
+                {dialog.kind === 'vouchers' ? (
+                  <>{fa.common.phone} <bdi dir="ltr" className="digits voucher-account">{maskPhone(dialog.session.phone_number)}</bdi></>
+                ) : dialogText[dialog.kind].description}
               </Dialog.Description>
               <SizeTransition>
-                {dialog.kind === 'detail' ? <SessionDetail key={dialog.session.id} id={dialog.session.id} /> : (
+                {dialog.kind === 'detail' && <SessionDetail key={dialog.session.id} id={dialog.session.id} />}
+                {dialog.kind === 'vouchers' && <SessionVouchers key={dialog.session.id} id={dialog.session.id} />}
+                {dialog.kind !== 'detail' && dialog.kind !== 'vouchers' && (
                   <>
                     <p className="confirm-account">{fa.common.phone} <bdi dir="ltr" className="digits">{maskPhone(dialog.session.phone_number)}</bdi></p>
                     {dialogError && <ErrorNotice>{dialogError}</ErrorNotice>}

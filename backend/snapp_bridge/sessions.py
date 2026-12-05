@@ -38,7 +38,7 @@ class SessionService:
     async def get(
         self, db: AsyncSession, session_id: UUID, *, lock: bool = False
     ) -> AccountSession:
-        row = await db.get(AccountSession, session_id, with_for_update=lock)
+        row = await db.get(AccountSession, session_id, with_for_update=lock, populate_existing=lock)
         if row is None:
             raise session_not_found()
         return row

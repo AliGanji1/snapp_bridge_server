@@ -21,6 +21,20 @@ const sessionsSchema = z.object({
   offset: z.number().int().nonnegative(),
 });
 
+const vouchersSchema = z.object({
+  categories: z.array(z.object({ id: z.number().int(), title: z.string(), selected_icon: z.string().nullable() })),
+  vouchers: z.array(z.object({
+    title: z.string(),
+    badges: z.array(z.string()),
+    categories: z.array(z.number().int()),
+    promotion_code: z.string().nullable(),
+    venture_icon: z.string().nullable(),
+    venture_title: z.string().nullable(),
+    remain_use_times: z.number().int().nullable(),
+    discount_price: z.number().nullable(),
+  })),
+});
+
 const loginSchema = z.object({
   access_token: z.string().min(1),
   token_type: z.literal('bearer'),
@@ -43,6 +57,7 @@ const errorSchema = z.object({ error: z.object({ code: z.string() }) });
 
 export type AccountSession = z.infer<typeof sessionSchema>;
 export type AccountPage = z.infer<typeof sessionsSchema>;
+export type SessionVouchers = z.infer<typeof vouchersSchema>;
 export type LoginResponse = z.infer<typeof loginSchema>;
 export type OtpStart = z.infer<typeof otpStartSchema>;
 export type SessionAction = 'activate' | 'deactivate' | 'delete' | 'regenerate-code';
@@ -132,6 +147,8 @@ export function createAdminApi(token: string, onAuthExpired: () => void) {
     list: (limit: number, offset: number, signal: AbortSignal) =>
       request(`/sessions?limit=${limit}&offset=${offset}`, sessionsSchema, { ...auth, signal }),
     details: (id: SessionId, signal: AbortSignal) => request(sessionPath(id), sessionSchema, { ...auth, signal }),
+    vouchers: (id: SessionId, refresh: boolean, signal: AbortSignal) =>
+      request(`${sessionPath(id)}/vouchers${refresh ? '?refresh=true' : ''}`, vouchersSchema, { ...auth, signal }),
     change: (id: SessionId, action: Exclude<SessionAction, 'delete'>) =>
       request(`${sessionPath(id)}/${action}`, sessionSchema, { ...auth, method: 'POST' }),
     remove: (id: SessionId) => request(sessionPath(id), z.undefined(), { ...auth, method: 'DELETE' }),
@@ -139,6 +156,10 @@ export function createAdminApi(token: string, onAuthExpired: () => void) {
       request('/sessions/otp/start', otpStartSchema, { ...auth, method: 'POST', body: { phone_number: phone }, signal }),
     pollOtp: (loginId: string, signal: AbortSignal) =>
       request(`/sessions/otp/${encodeURIComponent(loginId)}/poll`, otpPollSchema, { ...auth, method: 'POST', signal }),
+    changePassword: (currentPassword: string, newPassword: string, signal: AbortSignal) =>
+      request('/password', z.undefined(), {
+        ...auth, method: 'PATCH', body: { current_password: currentPassword, new_password: newPassword }, signal,
+      }),
   };
 }
 

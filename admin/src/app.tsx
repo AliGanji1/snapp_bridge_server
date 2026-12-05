@@ -1,10 +1,11 @@
-import { ArrowRight, LogOut } from 'lucide-react';
-import { Link, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { ArrowRight, KeyRound, LogOut } from 'lucide-react';
+import { Link, Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom';
 import { AuthenticationProvider, useAuthentication } from './api/auth';
 import { Brand } from './components/ui';
 import fa from './locales/fa.json';
 import { CreateSessionPage } from './pages/CreateSessionPage';
 import { LoginPage } from './pages/LoginPage';
+import { PasswordPage } from './pages/PasswordPage';
 import { SessionsPage } from './pages/SessionsPage';
 
 function AdminLayout() {
@@ -17,9 +18,14 @@ function AdminLayout() {
       <header className="app-header">
         <div className="shell app-header-inner">
           <Link to="/" className="brand-link" aria-label={fa.brand.sessionsLink}><Brand subtitle /></Link>
-          <button type="button" className="button button-danger" onClick={signOut}>
-            <LogOut size={18} aria-hidden="true" /> {fa.common.logout}
-          </button>
+          <div className="app-header-actions">
+            <NavLink to="/settings/password" className="button button-secondary">
+              <KeyRound size={18} aria-hidden="true" /> {fa.password.title}
+            </NavLink>
+            <button type="button" className="button button-danger" onClick={signOut}>
+              <LogOut size={18} aria-hidden="true" /> {fa.common.logout}
+            </button>
+          </div>
         </div>
       </header>
       <main id="main-content" className="shell app-main" tabIndex={-1}><Outlet /></main>
@@ -49,6 +55,7 @@ export function App() {
         <Route element={<AdminLayout />}>
           <Route index element={<SessionsPage />} />
           <Route path="/sessions/new" element={<CreateSessionPage />} />
+          <Route path="/settings/password" element={<PasswordPage />} />
           <Route path="*" element={<MissingPage />} />
         </Route>
       </Routes>

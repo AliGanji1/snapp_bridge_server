@@ -59,6 +59,7 @@ it('permits same-origin HTTPS and the LAN port when the origin is unset', async 
   expect(html).toContain('<meta name="bridge-api-port" content="18000">');
   expect(html).not.toContain('bridge-api-origin');
   expect(csp).toContain("connect-src 'self' http://*:18000");
+  expect(csp).toContain("img-src 'self' data: https:");
 });
 
 it.each(['/api', '/api/'])('normalizes runtime API origin shorthand %s', async (path) => {

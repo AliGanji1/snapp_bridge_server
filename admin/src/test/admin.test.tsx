@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AccountSession } from '../api/admin';
+import type { AccountSession, SessionVouchers } from '../api/admin';
 import { adminApiUrl } from '../api/config';
 import { App } from '../app';
 import fa from '../locales/fa.json';
@@ -19,6 +19,24 @@ const session = {
 } satisfies AccountSession;
 
 const start = { login_id: 'login-1', recipient: '*780*1551*1514033#', expires_in: 30, poll_interval: 3 };
+const vouchers = {
+  categories: [
+    { id: 0, title: 'همه', selected_icon: 'https://cdn.snapp.ir/all.png' },
+    { id: 3, title: 'سفر', selected_icon: 'https://cdn.snapp.ir/ride.png' },
+    { id: 4, title: 'غذا', selected_icon: null },
+  ],
+  vouchers: [
+    {
+      title: 'تخفیف سفر شهری', badges: ['ویژهٔ این حساب', 'اعتبار محدود'], categories: [3],
+      promotion_code: 'RIDE-20000', venture_icon: 'https://cdn.snapp.ir/taxi.png', venture_title: 'اسنپ خودرو',
+      remain_use_times: 2, discount_price: 20000,
+    },
+    {
+      title: 'تخفیف سفارش غذا', badges: [], categories: [4], promotion_code: 'FOOD-10000',
+      venture_icon: null, venture_title: 'اسنپ‌فود', remain_use_times: 0, discount_price: 10000,
+    },
+  ],
+} satisfies SessionVouchers;
 const fetchMock = vi.fn<typeof fetch>();
 const api = 'http://localhost:18000/api/admin';
 
@@ -191,6 +209,118 @@ describe('sessions dashboard', () => {
       else Reflect.deleteProperty(navigator, 'clipboard');
       Reflect.deleteProperty(document, 'execCommand');
     }
+  });
+});
+
+describe('session vouchers', () => {
+  it('loads all vouchers, filters with RTL tabs, and copies the selected voucher code', async () => {
+    let finishLoad: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishLoad = resolve; });
+    fetchMock.mockResolvedValueOnce(list([session])).mockReturnValueOnce(pending);
+    const user = userEvent.setup();
+    const copy = vi.spyOn(navigator.clipboard, 'writeText');
+    openApp('/', true);
+
+    const trigger = await screen.findByRole('button', { name: fa.vouchers.title });
+    await user.click(trigger);
+    const dialog = within(screen.getByRole('dialog', { name: fa.vouchers.title }));
+    expect(dialog.getByText(fa.vouchers.loading)).toBeVisible();
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`${api}/sessions/${session.id}/vouchers`);
+    await act(async () => { finishLoad(json(vouchers)); });
+
+    const all = dialog.getByRole('tab', { name: 'همه' });
+    const rides = dialog.getByRole('tab', { name: 'سفر' });
+    expect(all).toHaveAttribute('aria-selected', 'true');
+    expect(rides.firstElementChild).toHaveAttribute('src', vouchers.categories[1]?.selected_icon);
+    expect(dialog.getAllByRole('article')).toHaveLength(2);
+    await user.click(all);
+    await user.keyboard('{ArrowLeft}');
+    expect(rides).toHaveFocus();
+    expect(rides).toHaveAttribute('aria-selected', 'true');
+    expect(dialog.queryByText('تخفیف سفارش غذا')).toBeNull();
+
+    const card = dialog.getByRole('article');
+    expect(within(card).getByRole('heading', { name: 'تخفیف سفر شهری' })).toBeVisible();
+    expect(within(card).getByText('ویژهٔ این حساب')).toBeVisible();
+    expect(within(card).getByText('اسنپ خودرو')).toBeVisible();
+    expect(card.querySelector('img')).toHaveAttribute('src', vouchers.vouchers[0]?.venture_icon);
+    expect(within(card).getByText('۲ بار استفاده')).toBeVisible();
+    expect(within(card).getByText('۲۰٬۰۰۰ تومان')).toBeVisible();
+    await user.click(within(card).getByRole('button', { name: fa.vouchers.copyCode }));
+    expect(copy).toHaveBeenCalledWith('RIDE-20000');
+    copy.mockRestore();
+
+    await user.click(dialog.getByRole('tab', { name: 'غذا' }));
+    expect(dialog.getByRole('heading', { name: 'تخفیف سفارش غذا' })).toBeVisible();
+    expect(dialog.getByText('۰ بار استفاده')).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveFocus();
+  });
+
+  it('displays the credential error and bypasses cache on retry and manual refresh', async () => {
+    fetchMock
+      .mockResolvedValueOnce(list([session]))
+      .mockResolvedValueOnce(json({ error: { code: 'SESSION_CREDENTIALS_INVALID' } }, 409))
+      .mockResolvedValueOnce(json({ categories: [], vouchers: [] }))
+      .mockResolvedValueOnce(json(vouchers));
+    const user = userEvent.setup();
+    openApp('/', true);
+
+    await user.click(await screen.findByRole('button', { name: fa.vouchers.title }));
+    const dialog = within(screen.getByRole('dialog', { name: fa.vouchers.title }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(fa.errors.SESSION_CREDENTIALS_INVALID);
+    await user.click(dialog.getByRole('button', { name: fa.common.retry }));
+    expect(await dialog.findByText(fa.vouchers.empty)).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: fa.vouchers.refresh }));
+    expect(await dialog.findByRole('heading', { name: 'تخفیف سفر شهری' })).toBeVisible();
+    expect(fetchMock.mock.calls.slice(2).map(([url]) => url)).toEqual([
+      `${api}/sessions/${session.id}/vouchers?refresh=true`,
+      `${api}/sessions/${session.id}/vouchers?refresh=true`,
+    ]);
+  });
+});
+
+describe('admin password change', () => {
+  it('validates confirmation, reports a wrong current password, and clears fields on success', async () => {
+    fetchMock
+      .mockResolvedValueOnce(list([]))
+      .mockResolvedValueOnce(json({ error: { code: 'INVALID_CURRENT_PASSWORD' } }, 403))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const user = userEvent.setup();
+    openApp('/', true);
+    await user.click(screen.getByRole('link', { name: fa.password.title }));
+    const current = screen.getByLabelText(fa.password.current);
+    const next = screen.getByLabelText(fa.password.new);
+    const confirm = screen.getByLabelText(fa.password.confirm);
+    const save = screen.getByRole('button', { name: fa.password.submit });
+    await user.type(current, 'wrong-test-password');
+    await user.type(next, 'new-test-password');
+    await user.type(confirm, 'another-test-password');
+    await user.click(save);
+    expect(screen.getByRole('alert')).toHaveTextContent(fa.password.mismatch);
+    expect(confirm).toHaveAttribute('aria-invalid', 'true');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await user.clear(confirm);
+    await user.type(confirm, 'new-test-password');
+    await user.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent(fa.errors.INVALID_CURRENT_PASSWORD);
+    expect(current).toHaveAttribute('aria-invalid', 'true');
+    await user.clear(current);
+    await user.type(current, 'current-test-password');
+    await user.click(save);
+    expect(await screen.findByRole('status')).toHaveTextContent(fa.password.success);
+    expect(current).toHaveValue('');
+    expect(next).toHaveValue('');
+    expect(confirm).toHaveValue('');
+
+    const request = fetchMock.mock.calls[2];
+    expect(request?.[0]).toBe(`${api}/password`);
+    expect(request?.[1]?.method).toBe('PATCH');
+    expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer test-admin-token');
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+      current_password: 'current-test-password', new_password: 'new-test-password',
+    });
   });
 });
 

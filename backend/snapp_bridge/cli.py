@@ -5,7 +5,12 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from snapp_bridge.config import Settings, get_settings
+from snapp_bridge.config import (
+    ADMIN_PASSWORD_MAX_LENGTH,
+    ADMIN_PASSWORD_MIN_LENGTH,
+    Settings,
+    get_settings,
+)
 from snapp_bridge.database import open_database
 from snapp_bridge.models import Admin
 from snapp_bridge.observability import configure_logging
@@ -17,7 +22,9 @@ logger = logging.getLogger(__name__)
 
 async def bootstrap_admin(settings: Settings) -> int:
     password = settings.bootstrap_admin_password
-    if password is None or not 12 <= len(password.get_secret_value()) <= 1024:
+    if password is None or not (
+        ADMIN_PASSWORD_MIN_LENGTH <= len(password.get_secret_value()) <= ADMIN_PASSWORD_MAX_LENGTH
+    ):
         logger.error("admin_bootstrap_requires_password")
         return 1
     engine, database = open_database(settings)

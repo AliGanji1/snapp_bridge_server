@@ -5,6 +5,9 @@ from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+ADMIN_PASSWORD_MIN_LENGTH = 12
+ADMIN_PASSWORD_MAX_LENGTH = 1024
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -46,6 +49,13 @@ class Settings(BaseSettings):
     snapp_raw_fingerprint: SecretStr | None = None
     snapp_timeout_seconds: float = Field(default=8, gt=0, le=30)
     snapp_retry_count: int = Field(default=2, ge=0, le=3)
+    snapp_refresh_accept: str = "application/json"
+    snapp_voucher_url: str = "https://app.snapp.taxi/api/v1/promotion-center/list"
+    snapp_voucher_accept: str = "application/json, text/plain, */*"
+    snapp_voucher_accept_language: str = "fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7"
+    snapp_voucher_version: str = "5.8.1"
+    snapp_voucher_referer: str = "https://voucher-center.snapp.ir/"
+    snapp_voucher_cache_ttl_seconds: int = Field(default=90, ge=1, le=300)
 
     @field_validator("jwt_secret", "access_code_hmac_key")
     @classmethod

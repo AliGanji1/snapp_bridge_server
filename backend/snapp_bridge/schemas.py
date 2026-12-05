@@ -7,12 +7,14 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    FiniteFloat,
     SecretStr,
     StringConstraints,
     field_validator,
     model_validator,
 )
 
+from snapp_bridge.config import ADMIN_PASSWORD_MAX_LENGTH, ADMIN_PASSWORD_MIN_LENGTH
 from snapp_bridge.models import SessionStatus
 
 DIGIT_TRANSLATION = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
@@ -25,7 +27,14 @@ class RequestModel(BaseModel):
 
 
 class AdminLogin(RequestModel):
-    password: SecretStr = Field(min_length=1, max_length=1024)
+    password: SecretStr = Field(min_length=1, max_length=ADMIN_PASSWORD_MAX_LENGTH)
+
+
+class AdminPasswordChange(RequestModel):
+    current_password: SecretStr = Field(min_length=1, max_length=ADMIN_PASSWORD_MAX_LENGTH)
+    new_password: SecretStr = Field(
+        min_length=ADMIN_PASSWORD_MIN_LENGTH, max_length=ADMIN_PASSWORD_MAX_LENGTH
+    )
 
 
 class AdminToken(BaseModel):
@@ -68,6 +77,35 @@ class SessionView(BaseModel):
     created_at: AwareDatetime
     updated_at: AwareDatetime
     last_validated_at: AwareDatetime | None
+
+
+class VoucherCategory(BaseModel):
+    id: int
+    title: str
+    selected_icon: str | None = None
+
+
+class Voucher(BaseModel):
+    title: str
+    badges: list[str] = Field(default_factory=list)
+    categories: list[int] = Field(default_factory=list)
+    promotion_code: str | None = None
+    venture_icon: str | None = None
+    venture_title: str | None = None
+    remain_use_times: int | None = None
+    discount_price: int | FiniteFloat | None = None
+
+    @field_validator("badges", mode="before")
+    @classmethod
+    def badge_text(cls, value: object) -> object:
+        if isinstance(value, list):
+            return [badge.get("text") if isinstance(badge, dict) else badge for badge in value]
+        return value
+
+
+class SessionVouchers(BaseModel):
+    categories: list[VoucherCategory]
+    vouchers: list[Voucher]
 
 
 class OtpPoll(BaseModel):

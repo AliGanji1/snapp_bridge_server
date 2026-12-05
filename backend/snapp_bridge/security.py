@@ -1,8 +1,7 @@
 import hashlib
 import hmac
 import secrets
-from datetime import timedelta
-from typing import Literal
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import jwt
@@ -16,7 +15,8 @@ from snapp_bridge.config import Settings
 from snapp_bridge.database import utc_now
 
 ISSUER = "snapp-bridge"
-JwtAudience = Literal["snapp-bridge-admin", "snapp-bridge-access"]
+_ADMIN_AUDIENCE = "snapp-bridge-admin"
+_ACCESS_AUDIENCE = "snapp-bridge-access"
 
 
 class CredentialSecurity:
@@ -34,53 +34,59 @@ class CredentialSecurity:
     def digest(self, scope: str, value: str) -> str:
         return hmac.new(self._digest_key, f"{scope}:{value}".encode(), hashlib.sha256).hexdigest()
 
-    def issue_jwt(
-        self,
-        audience: JwtAudience,
-        subject: UUID,
-        ttl: int,
-        *,
-        version: UUID | None = None,
-    ) -> tuple[str, int]:
+    def issue_admin_token(self, admin_id: UUID, ttl: int) -> tuple[str, int]:
         now = utc_now().replace(microsecond=0)
+        token = self._encode_jwt(
+            _ADMIN_AUDIENCE, admin_id, iat=now, exp=now + timedelta(seconds=ttl)
+        )
+        return token, ttl
+
+    def issue_access_reference(self, session_id: UUID, version: UUID) -> str:
+        return self._encode_jwt(_ACCESS_AUDIENCE, session_id, ver=str(version))
+
+    def _encode_jwt(self, audience: str, subject: UUID, **extra: str | datetime) -> str:
         claims = {
             "sub": str(subject),
             "typ": audience,
             "aud": audience,
             "iss": ISSUER,
-            "iat": now,
-            "exp": now + timedelta(seconds=ttl),
             "jti": secrets.token_urlsafe(16),
+            **extra,
         }
-        if version is not None:
-            claims["ver"] = str(version)
-        return jwt.encode(claims, self._jwt_secret, algorithm="HS256"), ttl
+        return jwt.encode(claims, self._jwt_secret, algorithm="HS256")
 
-    def verify_jwt(self, token: str, audience: JwtAudience) -> tuple[UUID, UUID | None]:
-        return self._decode_jwt(token, audience, verify_expiration=True)
+    def verify_admin_token(self, token: str) -> UUID:
+        admin_id, _ = self._decode_jwt(token, _ADMIN_AUDIENCE)
+        return admin_id
 
-    def verify_access_reference(self, token: str) -> tuple[UUID, UUID | None]:
-        # The app endpoints renew signed references only after checking the stored access version.
-        return self._decode_jwt(token, "snapp-bridge-access", verify_expiration=False)
+    def verify_access_reference(self, token: str) -> tuple[UUID, UUID]:
+        session_id, version = self._decode_jwt(token, _ACCESS_AUDIENCE)
+        assert version is not None
+        return session_id, version
 
-    def _decode_jwt(
-        self, token: str, audience: JwtAudience, *, verify_expiration: bool
-    ) -> tuple[UUID, UUID | None]:
-        required = ["sub", "typ", "aud", "iss", "iat", "exp", "jti"]
-        if audience == "snapp-bridge-access":
-            required.append("ver")
+    def _decode_jwt(self, token: str, audience: str) -> tuple[UUID, UUID | None]:
+        is_admin = audience == _ADMIN_AUDIENCE
+        required = ["sub", "typ", "aud", "iss", "jti"]
+        required.extend(["iat", "exp"] if is_admin else ["ver"])
         claims = jwt.decode(
             token,
             self._jwt_secret,
             algorithms=["HS256"],
             issuer=ISSUER,
             audience=audience,
-            options={"require": required, "strict_aud": True, "verify_exp": verify_expiration},
+            options={
+                "require": required,
+                "strict_aud": True,
+                # The session version governs app access, including for older references.
+                "verify_exp": is_admin,
+                "verify_iat": is_admin,
+                "verify_nbf": is_admin,
+            },
         )
         if claims["typ"] != audience:
             raise InvalidTokenError("Unexpected token type")
         try:
-            return UUID(claims["sub"]), UUID(claims["ver"]) if "ver" in claims else None
+            return UUID(claims["sub"]), None if is_admin else UUID(claims["ver"])
         except (TypeError, ValueError, AttributeError) as exc:
             raise InvalidTokenError("Invalid token claims") from exc
 

@@ -147,11 +147,10 @@ class CheckAccess(RequestModel):
 
 class AccessStatus(BaseModel):
     status: Literal["active"] = "active"
-    access_reference: str
-    expires_in: int
 
 
 class GrantedAccess(AccessStatus):
+    access_reference: str
     access_token: str
     refresh_token: str
 

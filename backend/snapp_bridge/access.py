@@ -22,9 +22,9 @@ class AccessService:
     async def validate(self, db: AsyncSession, body: ValidateCode, client_ip: str) -> GrantedAccess:
         fingerprint = self._security.digest("rate-ip", client_ip)
         await self._limit_requests(fingerprint)
-        if body.access_reference is not None:
+        if (reference := body.access_reference) is not None:
             async with db.begin():
-                return self._grant(await self._from_reference(db, body.access_reference))
+                return self._grant(await self._from_reference(db, reference), reference)
 
         assert body.code is not None
         await self._cache.check_failures("access", fingerprint, self._settings.access_failure_limit)
@@ -39,7 +39,8 @@ class AccessService:
             if row is not None:
                 self._check_session_lock(row, now)
                 if row.status == SessionStatus.ACTIVE:
-                    return self._grant(row)
+                    reference = self._security.issue_access_reference(row.id, row.access_version)
+                    return self._grant(row, reference)
                 self._record_session_failure(row, now)
 
         await self._cache.record_failure(
@@ -55,7 +56,8 @@ class AccessService:
         await self._limit_requests(fingerprint)
         async with db.begin():
             row = await self._from_reference(db, reference)
-            return self._status(row)
+            self._record_success(row)
+        return AccessStatus()
 
     async def _limit_requests(self, fingerprint: str) -> None:
         await self._cache.consume("app", fingerprint, self._settings.access_requests_per_minute, 60)
@@ -87,23 +89,16 @@ class AccessService:
                 seconds=self._settings.access_lockout_seconds
             )
 
-    def _status(self, row: AccountSession) -> AccessStatus:
+    @staticmethod
+    def _record_success(row: AccountSession) -> None:
         row.last_validated_at = utc_now()
         row.failed_attempt_count = 0
         row.failed_attempt_expires_at = None
-        reference, expires_in = self._security.issue_jwt(
-            "snapp-bridge-access",
-            row.id,
-            self._settings.access_reference_ttl_seconds,
-            version=row.access_version,
-        )
-        return AccessStatus(access_reference=reference, expires_in=expires_in)
 
-    def _grant(self, row: AccountSession) -> GrantedAccess:
-        status = self._status(row)
+    def _grant(self, row: AccountSession, reference: str) -> GrantedAccess:
+        self._record_success(row)
         return GrantedAccess(
-            access_reference=status.access_reference,
-            expires_in=status.expires_in,
+            access_reference=reference,
             access_token=self._security.decrypt(row.encrypted_access_token),
             refresh_token=self._security.decrypt(row.encrypted_refresh_token),
         )

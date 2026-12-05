@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 import httpx
+import jwt
 import pytest
 from jwt.exceptions import ExpiredSignatureError, InvalidTokenError
 from pydantic import SecretStr, ValidationError
@@ -22,43 +23,41 @@ def test_credentials_are_encrypted_hashed_and_scoped(settings: Settings) -> None
     assert credentials.digest("code", plain) != credentials.digest("rate-ip", plain)
 
 
-def test_only_app_reference_renewal_accepts_expired_jwt(settings: Settings) -> None:
+def test_app_reference_is_signed_without_time_claims(settings: Settings) -> None:
     credentials = CredentialSecurity(settings)
     session_id, version = uuid4(), uuid4()
-    token, ttl = credentials.issue_jwt(
-        "snapp-bridge-access",
-        session_id,
-        900,
-        version=version,
+    token = credentials.issue_access_reference(session_id, version)
+    assert credentials.verify_access_reference(token) == (session_id, version)
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret.get_secret_value(),
+        algorithms=["HS256"],
+        audience="snapp-bridge-access",
     )
-    assert ttl == 900
-    assert credentials.verify_jwt(token, "snapp-bridge-access") == (session_id, version)
+    assert {"exp", "iat", "nbf"}.isdisjoint(payload)
     with pytest.raises(InvalidTokenError):
-        credentials.verify_jwt(token, "snapp-bridge-admin")
-    expired, _ = credentials.issue_jwt(
-        "snapp-bridge-access",
-        session_id,
-        -1,
-        version=version,
-    )
-    with pytest.raises(ExpiredSignatureError):
-        credentials.verify_jwt(expired, "snapp-bridge-access")
-    assert credentials.verify_access_reference(expired) == (session_id, version)
-
-    expired_admin, _ = credentials.issue_jwt("snapp-bridge-admin", uuid4(), -1)
-    with pytest.raises(ExpiredSignatureError):
-        credentials.verify_jwt(expired_admin, "snapp-bridge-admin")
-    with pytest.raises(InvalidTokenError):
-        credentials.verify_access_reference(expired_admin)
+        credentials.verify_admin_token(token)
 
     other_credentials = CredentialSecurity(
         settings.model_copy(update={"jwt_secret": SecretStr("another-signing-key-for-test-tokens")})
     )
-    unsigned_by_bridge, _ = other_credentials.issue_jwt(
-        "snapp-bridge-access", session_id, -1, version=version
-    )
+    unsigned_by_bridge = other_credentials.issue_access_reference(session_id, version)
     with pytest.raises(InvalidTokenError):
         credentials.verify_access_reference(unsigned_by_bridge)
+
+
+def test_admin_token_still_expires_and_has_separate_scope(settings: Settings) -> None:
+    credentials = CredentialSecurity(settings)
+    admin_id = uuid4()
+    token, ttl = credentials.issue_admin_token(admin_id, 900)
+    assert ttl == 900
+    assert credentials.verify_admin_token(token) == admin_id
+    with pytest.raises(InvalidTokenError):
+        credentials.verify_access_reference(token)
+
+    expired, _ = credentials.issue_admin_token(admin_id, -1)
+    with pytest.raises(ExpiredSignatureError):
+        credentials.verify_admin_token(expired)
 
 
 def test_code_generator_uses_full_ten_digit_range(monkeypatch: pytest.MonkeyPatch) -> None:

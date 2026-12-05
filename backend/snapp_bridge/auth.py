@@ -47,14 +47,14 @@ class AdminAuth:
             raise ApiError(401, "INVALID_CREDENTIALS", "The administrator password is invalid.")
         assert admin is not None
         await self._cache.clear_failures("admin-auth", fingerprint)
-        token, expires_in = self._security.issue_jwt(
-            "snapp-bridge-admin", admin.id, self._settings.admin_token_ttl_seconds
+        token, expires_in = self._security.issue_admin_token(
+            admin.id, self._settings.admin_token_ttl_seconds
         )
         return AdminToken(access_token=token, expires_in=expires_in)
 
     async def authenticate(self, db: AsyncSession, token: str) -> UUID:
         try:
-            admin_id, _ = self._security.verify_jwt(token, "snapp-bridge-admin")
+            admin_id = self._security.verify_admin_token(token)
         except InvalidTokenError as exc:
             raise invalid_admin_token() from exc
         async with db.begin():

@@ -57,6 +57,15 @@ class CredentialSecurity:
         return jwt.encode(claims, self._jwt_secret, algorithm="HS256"), ttl
 
     def verify_jwt(self, token: str, audience: JwtAudience) -> tuple[UUID, UUID | None]:
+        return self._decode_jwt(token, audience, verify_expiration=True)
+
+    def verify_access_reference(self, token: str) -> tuple[UUID, UUID | None]:
+        # The app endpoints renew signed references only after checking the stored access version.
+        return self._decode_jwt(token, "snapp-bridge-access", verify_expiration=False)
+
+    def _decode_jwt(
+        self, token: str, audience: JwtAudience, *, verify_expiration: bool
+    ) -> tuple[UUID, UUID | None]:
         required = ["sub", "typ", "aud", "iss", "iat", "exp", "jti"]
         if audience == "snapp-bridge-access":
             required.append("ver")
@@ -66,7 +75,7 @@ class CredentialSecurity:
             algorithms=["HS256"],
             issuer=ISSUER,
             audience=audience,
-            options={"require": required, "strict_aud": True},
+            options={"require": required, "strict_aud": True, "verify_exp": verify_expiration},
         )
         if claims["typ"] != audience:
             raise InvalidTokenError("Unexpected token type")

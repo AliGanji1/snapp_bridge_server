@@ -5,7 +5,7 @@ import pytest
 from jwt.exceptions import ExpiredSignatureError, InvalidTokenError
 from pydantic import SecretStr, ValidationError
 
-from snapp_bridge.config import Settings
+from snapp_bridge.config import SNAPP_OAUTH_BASE_URL, Settings
 from snapp_bridge.schemas import StartOtp, ValidateCode
 from snapp_bridge.security import CredentialSecurity, generate_code
 from snapp_bridge.upstream import SnappClient
@@ -22,7 +22,7 @@ def test_credentials_are_encrypted_hashed_and_scoped(settings: Settings) -> None
     assert credentials.digest("code", plain) != credentials.digest("rate-ip", plain)
 
 
-def test_access_jwt_is_scoped_and_expires(settings: Settings) -> None:
+def test_only_app_reference_renewal_accepts_expired_jwt(settings: Settings) -> None:
     credentials = CredentialSecurity(settings)
     session_id, version = uuid4(), uuid4()
     token, ttl = credentials.issue_jwt(
@@ -43,6 +43,22 @@ def test_access_jwt_is_scoped_and_expires(settings: Settings) -> None:
     )
     with pytest.raises(ExpiredSignatureError):
         credentials.verify_jwt(expired, "snapp-bridge-access")
+    assert credentials.verify_access_reference(expired) == (session_id, version)
+
+    expired_admin, _ = credentials.issue_jwt("snapp-bridge-admin", uuid4(), -1)
+    with pytest.raises(ExpiredSignatureError):
+        credentials.verify_jwt(expired_admin, "snapp-bridge-admin")
+    with pytest.raises(InvalidTokenError):
+        credentials.verify_access_reference(expired_admin)
+
+    other_credentials = CredentialSecurity(
+        settings.model_copy(update={"jwt_secret": SecretStr("another-signing-key-for-test-tokens")})
+    )
+    unsigned_by_bridge, _ = other_credentials.issue_jwt(
+        "snapp-bridge-access", session_id, -1, version=version
+    )
+    with pytest.raises(InvalidTokenError):
+        credentials.verify_access_reference(unsigned_by_bridge)
 
 
 def test_code_generator_uses_full_ten_digit_range(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -74,7 +90,7 @@ async def test_auth_poll_uses_configured_fingerprint(settings: Settings) -> None
         return httpx.Response(200, json={"access_token": None, "refresh_token": None})
 
     async with httpx.AsyncClient(
-        base_url=settings.snapp_base_url,
+        base_url=SNAPP_OAUTH_BASE_URL,
         transport=httpx.MockTransport(upstream),
     ) as http:
         result = await SnappClient(http, settings).poll_otp("09123456789", "upstream-reference")

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from snapp_bridge.cache import Cache
 from snapp_bridge.config import Settings
 from snapp_bridge.database import utc_now
-from snapp_bridge.errors import ApiError, invalid_access, rate_limited
+from snapp_bridge.errors import ApiError, access_revoked, invalid_access, rate_limited
 from snapp_bridge.models import AccountSession, SessionStatus
 from snapp_bridge.schemas import AccessStatus, GrantedAccess, ValidateCode
 from snapp_bridge.security import CredentialSecurity
@@ -62,13 +62,13 @@ class AccessService:
 
     async def _from_reference(self, db: AsyncSession, reference: str) -> AccountSession:
         try:
-            session_id, version = self._security.verify_jwt(reference, "snapp-bridge-access")
+            session_id, version = self._security.verify_access_reference(reference)
         except InvalidTokenError as exc:
             raise invalid_access() from exc
         row = await db.get(AccountSession, session_id, with_for_update=True)
         now = utc_now()
         if row is None or row.access_version != version or row.status != SessionStatus.ACTIVE:
-            raise invalid_access()
+            raise access_revoked()
         self._check_session_lock(row, now)
         return row
 

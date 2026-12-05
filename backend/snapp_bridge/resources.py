@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from snapp_bridge.access import AccessService
 from snapp_bridge.auth import AdminAuth
 from snapp_bridge.cache import Cache
-from snapp_bridge.config import Settings
+from snapp_bridge.config import SNAPP_OAUTH_BASE_URL, Settings
 from snapp_bridge.database import open_database
 from snapp_bridge.otp import OtpService
 from snapp_bridge.security import CredentialSecurity, PasswordSecurity
@@ -42,7 +42,7 @@ async def open_resources(
     )
     try:
         async with httpx.AsyncClient(
-            base_url=settings.snapp_base_url,
+            base_url=SNAPP_OAUTH_BASE_URL,
             timeout=settings.snapp_timeout_seconds,
             transport=snapp_transport,
             follow_redirects=False,

@@ -96,14 +96,14 @@ async def test_admin_vouchers_filter_fields_and_cache_success(
     }
     sent = harness.requests[-1]
     assert sent.method == "GET"
-    assert str(sent.url) == settings.snapp_voucher_url
+    assert str(sent.url) == "https://app.snapp.taxi/api/v1/promotion-center/list"
     assert sent.headers["authorization"] == f"Bearer {UPSTREAM_ACCESS}"
-    assert sent.headers["accept"] == settings.snapp_voucher_accept
-    assert sent.headers["accept-language"] == settings.snapp_voucher_accept_language
-    assert sent.headers["locale"] == settings.snapp_locale
-    assert sent.headers["x-app-name"] == settings.snapp_app_name
-    assert sent.headers["x-app-version"] == settings.snapp_voucher_version
-    assert sent.headers["referer"] == settings.snapp_voucher_referer
+    assert sent.headers["accept"] == "application/json, text/plain, */*"
+    assert sent.headers["accept-language"] == "fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7"
+    assert sent.headers["locale"] == "fa-IR"
+    assert sent.headers["x-app-name"] == "passenger-pwa"
+    assert sent.headers["x-app-version"] == "5.8.1"
+    assert sent.headers["referer"] == "https://voucher-center.snapp.ir/"
     keys = [key async for key in harness.redis.scan_iter(f"bridge:vouchers:{session.id}*")]
     assert len(keys) == 1
     assert 0 < await harness.redis.ttl(keys[0]) <= settings.snapp_voucher_cache_ttl_seconds
@@ -156,12 +156,12 @@ async def test_vouchers_refresh_credentials_once_and_persist_them(
     initial, refresh, retry = harness.requests[requests_before:]
     assert initial.headers["authorization"] == f"Bearer {UPSTREAM_ACCESS}"
     assert refresh.method == "POST"
-    assert str(refresh.url) == f"{settings.snapp_base_url}/v2/auth"
-    assert refresh.headers["accept"] == settings.snapp_refresh_accept
-    assert refresh.headers["app-version"] == settings.snapp_app_version
-    assert refresh.headers["content-type"] == settings.snapp_content_type
-    assert refresh.headers["x-app-version"] == settings.snapp_version
-    assert refresh.headers["x-app-name"] == settings.snapp_app_name
+    assert str(refresh.url) == "https://oauth-passenger.snapp.site/v2/auth"
+    assert refresh.headers["accept"] == "application/json"
+    assert refresh.headers["app-version"] == "pwa"
+    assert refresh.headers["content-type"] == "application/json"
+    assert refresh.headers["x-app-version"] == "v18.50.1"
+    assert refresh.headers["x-app-name"] == "passenger-pwa"
     assert json.loads(refresh.content) == {
         "grant_type": "refresh_token",
         "device_id": str(session.id),

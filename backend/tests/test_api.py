@@ -7,10 +7,11 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from conftest import ADMIN_PASSWORD, LAN_PANEL_ORIGIN, PHONE, Harness
+from jwt.exceptions import ExpiredSignatureError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from snapp_bridge import sessions
+from snapp_bridge import security, sessions
 from snapp_bridge.cli import bootstrap_admin
 from snapp_bridge.config import Settings
 from snapp_bridge.database import utc_now
@@ -81,7 +82,7 @@ async def test_otp_and_session_lifecycle(harness: Harness, settings: Settings) -
     assert listed.json()["total"] == 0
 
     sent = harness.requests[0]
-    assert str(sent.url) == f"{settings.snapp_base_url}/v3/reverseotp"
+    assert str(sent.url) == "https://oauth-passenger.snapp.site/v3/reverseotp"
     assert sent.headers["accept"] == "*/*"
     assert sent.headers["content-type"] == "application/json"
     assert sent.headers["app-version"] == "pwa"
@@ -161,7 +162,7 @@ async def test_otp_and_session_lifecycle(harness: Harness, settings: Settings) -
     assert_error(
         await harness.client.post(check_path, json={"access_reference": renewed}),
         401,
-        "INVALID_ACCESS",
+        "ACCESS_REVOKED",
     )
     assert_error(await harness.client.post(validate_path, json={"code": code}), 401, "INVALID_CODE")
     activated = await harness.client.post(f"{session_path}/activate", headers=harness.auth)
@@ -169,7 +170,7 @@ async def test_otp_and_session_lifecycle(harness: Harness, settings: Settings) -
     assert_error(
         await harness.client.post(check_path, json={"access_reference": renewed}),
         401,
-        "INVALID_ACCESS",
+        "ACCESS_REVOKED",
     )
 
     valid_again = await harness.client.post(validate_path, json={"code": code})
@@ -183,7 +184,7 @@ async def test_otp_and_session_lifecycle(harness: Harness, settings: Settings) -
             check_path, json={"access_reference": valid_again.json()["access_reference"]}
         ),
         401,
-        "INVALID_ACCESS",
+        "ACCESS_REVOKED",
     )
     fresh = await harness.client.post(validate_path, json={"code": new_code})
     assert fresh.status_code == 200
@@ -198,7 +199,7 @@ async def test_otp_and_session_lifecycle(harness: Harness, settings: Settings) -
             check_path, json={"access_reference": fresh.json()["access_reference"]}
         ),
         401,
-        "INVALID_ACCESS",
+        "ACCESS_REVOKED",
     )
 
 
@@ -272,8 +273,8 @@ async def test_failed_codes_lock_ip_temporarily(
 
 
 @pytest.mark.asyncio
-async def test_old_code_still_works_after_reference_expires(
-    harness: Harness, settings: Settings
+async def test_access_renews_after_hours_without_a_check(
+    harness: Harness, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = await create_session(harness)
     async with harness.resources.database() as db, db.begin():
@@ -281,20 +282,64 @@ async def test_old_code_still_works_after_reference_expires(
         assert row is not None
         row.created_at = utc_now() - timedelta(days=365)
         version = row.access_version
-    reference, _ = CredentialSecurity(settings).issue_jwt(
-        "snapp-bridge-access", session.id, -1, version=version
+
+    validate = "/api/app/validate-code"
+    requests_before = len(harness.requests)
+    issued_at = utc_now() - timedelta(hours=2)
+    with monkeypatch.context() as clock:
+        clock.setattr(security, "utc_now", lambda: issued_at)
+        grant = await harness.client.post(validate, json={"code": session.code})
+    assert grant.status_code == 200, grant.text
+    reference = grant.json()["access_reference"]
+    credentials = CredentialSecurity(settings)
+    with pytest.raises(ExpiredSignatureError):
+        credentials.verify_jwt(reference, "snapp-bridge-access")
+
+    for path in ("check-access", "validate-code"):
+        response = await harness.client.post(
+            f"/api/app/{path}", json={"access_reference": reference}
+        )
+        assert response.status_code == 200, response.text
+        renewed = response.json()
+        assert renewed["status"] == "active"
+        assert renewed["expires_in"] == settings.access_reference_ttl_seconds
+        assert renewed["access_reference"] != reference
+        assert credentials.verify_jwt(renewed["access_reference"], "snapp-bridge-access") == (
+            session.id,
+            version,
+        )
+        if path == "validate-code":
+            assert renewed["access_token"] == UPSTREAM_ACCESS
+            assert renewed["refresh_token"] == UPSTREAM_REFRESH
+    assert len(harness.requests) == requests_before
+    assert "code_expires_at" not in session.model_dump()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "suffix", "status"),
+    [("POST", "/deactivate", 200), ("POST", "/regenerate-code", 200), ("DELETE", "", 204)],
+)
+async def test_expired_reference_cannot_be_renewed_after_revocation(
+    harness: Harness, settings: Settings, method: str, suffix: str, status: int
+) -> None:
+    session = await create_session(harness)
+    async with harness.resources.database() as db:
+        row = await db.get(AccountSession, session.id)
+        assert row is not None
+        reference, _ = CredentialSecurity(settings).issue_jwt(
+            "snapp-bridge-access", session.id, -60, version=row.access_version
+        )
+    changed = await harness.client.request(
+        method, f"/api/admin/sessions/{session.id}{suffix}", headers=harness.auth
     )
+    assert changed.status_code == status, changed.text
     for path in ("check-access", "validate-code"):
         assert_error(
             await harness.client.post(f"/api/app/{path}", json={"access_reference": reference}),
             401,
-            "INVALID_ACCESS",
+            "ACCESS_REVOKED",
         )
-    grant = await harness.client.post("/api/app/validate-code", json={"code": session.code})
-    assert grant.status_code == 200
-    assert grant.json()["access_token"] == UPSTREAM_ACCESS
-    assert grant.json()["expires_in"] == settings.access_reference_ttl_seconds
-    assert "code_expires_at" not in session.model_dump()
 
 
 @pytest.mark.asyncio
@@ -328,6 +373,13 @@ async def test_auth_bootstrap_docs_and_safe_errors(harness: Harness, settings: S
     admin_token = harness.auth["Authorization"].removeprefix("Bearer ")
     assert_error(
         await harness.client.post("/api/app/validate-code", json={"access_reference": admin_token}),
+        401,
+        "INVALID_ACCESS",
+    )
+    assert_error(
+        await harness.client.post(
+            "/api/app/check-access", json={"access_reference": "malformed-reference"}
+        ),
         401,
         "INVALID_ACCESS",
     )

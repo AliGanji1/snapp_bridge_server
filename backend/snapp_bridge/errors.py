@@ -45,7 +45,11 @@ def rate_limited(retry_after: int) -> ApiError:
 
 
 def invalid_access() -> ApiError:
-    return ApiError(401, "INVALID_ACCESS", "The access reference is invalid, expired or revoked.")
+    return ApiError(401, "INVALID_ACCESS", "The access reference is invalid.")
+
+
+def access_revoked() -> ApiError:
+    return ApiError(401, "ACCESS_REVOKED", "The session access was revoked by the administrator.")
 
 
 def otp_expired() -> ApiError:

@@ -6,7 +6,13 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator
 
-from snapp_bridge.config import Settings
+from snapp_bridge.config import (
+    SNAPP_OTP_HEADERS,
+    SNAPP_REFRESH_HEADERS,
+    SNAPP_VOUCHER_HEADERS,
+    SNAPP_VOUCHER_URL,
+    Settings,
+)
 from snapp_bridge.errors import ApiError, invalid_session_credentials
 from snapp_bridge.schemas import SessionVouchers
 
@@ -104,20 +110,11 @@ class SnappClient:
             raise self._invalid_response("poll") from exc
 
     async def list_vouchers(self, access_token: str) -> SessionVouchers:
-        settings = self._settings
         response = await self._request_once(
             "GET",
-            settings.snapp_voucher_url,
+            SNAPP_VOUCHER_URL,
             operation="vouchers",
-            headers={
-                "authorization": f"Bearer {access_token}",
-                "accept": settings.snapp_voucher_accept,
-                "accept-language": settings.snapp_voucher_accept_language,
-                "locale": settings.snapp_locale,
-                "x-app-name": settings.snapp_app_name,
-                "x-app-version": settings.snapp_voucher_version,
-                "referer": settings.snapp_voucher_referer,
-            },
+            headers={**SNAPP_VOUCHER_HEADERS, "authorization": f"Bearer {access_token}"},
         )
         if response.status_code != 200:
             raise SnappVoucherListRejected()
@@ -145,13 +142,7 @@ class SnappClient:
                 "POST",
                 "/v2/auth",
                 operation="refresh",
-                headers={
-                    "accept": settings.snapp_refresh_accept,
-                    "content-type": settings.snapp_content_type,
-                    "app-version": settings.snapp_app_version,
-                    "x-app-version": settings.snapp_version,
-                    "x-app-name": settings.snapp_app_name,
-                },
+                headers=SNAPP_REFRESH_HEADERS,
                 body={
                     "grant_type": "refresh_token",
                     "client_id": settings.snapp_client_id,
@@ -202,15 +193,7 @@ class SnappClient:
         settings = self._settings
         polling = session_ref_id is not None
         operation = "poll" if polling else "start"
-        headers = {
-            "accept": settings.snapp_accept,
-            "app-version": settings.snapp_app_version,
-            "content-type": settings.snapp_content_type,
-            "locale": settings.snapp_locale,
-            "x-app-name": settings.snapp_app_name,
-            "x-app-version": settings.snapp_version,
-            "Referer": settings.snapp_referer,
-        }
+        headers = SNAPP_OTP_HEADERS.copy()
         body = {
             "cellphone": phone,
             "grant_type": "ussd",

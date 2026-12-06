@@ -8,8 +8,10 @@ from pydantic import (
     ConfigDict,
     Field,
     FiniteFloat,
+    HttpUrl,
     SecretStr,
     StringConstraints,
+    TypeAdapter,
     field_validator,
     model_validator,
 )
@@ -20,6 +22,9 @@ from snapp_bridge.models import SessionStatus
 DIGIT_TRANSLATION = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 ACCESS_CODE_PATTERN = re.compile(r"[0-9]{10}")
 AccessReference = Annotated[str, StringConstraints(min_length=1, max_length=2048)]
+_SUPPORT_URL_MAX_LENGTH = 2048
+_SUPPORT_URL = TypeAdapter(HttpUrl)
+_TELEGRAM_HANDLE = re.compile(r"@([A-Za-z][A-Za-z0-9_]{3,31})")
 
 
 class RequestModel(BaseModel):
@@ -35,6 +40,29 @@ class AdminPasswordChange(RequestModel):
     new_password: SecretStr = Field(
         min_length=ADMIN_PASSWORD_MIN_LENGTH, max_length=ADMIN_PASSWORD_MAX_LENGTH
     )
+
+
+class SupportSettings(BaseModel):
+    support_url: str | None
+
+
+class UpdateSupportSettings(RequestModel):
+    support_url: str | None = Field(max_length=_SUPPORT_URL_MAX_LENGTH)
+
+    @field_validator("support_url")
+    @classmethod
+    def normalize_support_url(cls, value: str | None) -> str | None:
+        if value is None or not (value := value.strip()):
+            return None
+        if handle := _TELEGRAM_HANDLE.fullmatch(value):
+            value = f"https://t.me/{handle[1]}"
+        url = _SUPPORT_URL.validate_python(value)
+        if url.username is not None or url.password is not None:
+            raise ValueError("The support URL must not contain credentials")
+        canonical = str(url)
+        if len(canonical) > _SUPPORT_URL_MAX_LENGTH:
+            raise ValueError("The support URL is too long")
+        return canonical
 
 
 class AdminToken(BaseModel):

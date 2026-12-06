@@ -440,6 +440,56 @@ async def test_direct_http_panel_cors(harness: Harness) -> None:
 
 
 @pytest.mark.asyncio
+async def test_support_settings_are_editable_by_admins_and_visible_to_the_app(
+    harness: Harness,
+) -> None:
+    admin_path = "/api/admin/settings"
+    app_path = "/api/app/settings"
+    assert_error(await harness.client.get(admin_path), 401, "INVALID_ADMIN_TOKEN")
+    assert_error(
+        await harness.client.patch(admin_path, json={"support_url": "@support_team"}),
+        401,
+        "INVALID_ADMIN_TOKEN",
+    )
+    assert (await harness.client.get(app_path)).json() == {"support_url": None}
+
+    for value, expected in [
+        ("  @support_team  ", "https://t.me/support_team"),
+        (
+            "https://support.example.test/help?topic=rides",
+            "https://support.example.test/help?topic=rides",
+        ),
+    ]:
+        response = await harness.client.patch(
+            admin_path, json={"support_url": value}, headers=harness.auth
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == {"support_url": expected}
+        assert (
+            await harness.client.get(admin_path, headers=harness.auth)
+        ).json() == response.json()
+        public = await harness.client.get(app_path)
+        assert public.json() == response.json()
+        assert public.headers["cache-control"] == "no-store"
+
+    for invalid in ["javascript:alert(1)", "https://user:secret@example.test/help", "@not-valid"]:
+        response = await harness.client.patch(
+            admin_path, json={"support_url": invalid}, headers=harness.auth
+        )
+        assert_error(response, 422, "INVALID_REQUEST")
+    assert (await harness.client.get(app_path)).json() == {
+        "support_url": "https://support.example.test/help?topic=rides"
+    }
+
+    cleared = await harness.client.patch(
+        admin_path, json={"support_url": None}, headers=harness.auth
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert (await harness.client.get(app_path)).json() == {"support_url": None}
+    assert not harness.requests
+
+
+@pytest.mark.asyncio
 async def test_admin_password_change_requires_current_password(
     harness: Harness, settings: Settings
 ) -> None:

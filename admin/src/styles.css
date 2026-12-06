@@ -281,9 +281,12 @@ p { line-height: 1.85; }
 .copy-value-prominent .copy-feedback { flex-basis: 100%; max-inline-size: none; text-align: center; }
 
 .create-page { max-width: 654px; margin-inline: auto; }
-.password-page { max-width: 540px; margin-inline: auto; }
-.password-success { display: flex; align-items: center; gap: 8px; margin: 0; }
-.password-success svg { flex: none; }
+.settings-page { max-width: 860px; margin-inline: auto; }
+.settings-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.settings-heading { display: flex; align-items: center; gap: 12px; margin-block-end: 20px; }
+.settings-heading .state-icon { inline-size: 42px; block-size: 42px; }
+.form-success { display: flex; align-items: center; gap: 8px; margin: 0; }
+.form-success svg { flex: none; }
 .back-link { display: inline-flex; align-items: center; gap: 7px; margin-block-end: 18px; color: var(--primary); font-size: .88rem; font-weight: 710; text-decoration: none; }
 .back-link:hover { text-decoration: underline; }
 .steps { display: flex; gap: 8px; padding: 0; margin-block: 23px 17px; list-style: none; }
@@ -387,6 +390,10 @@ p { line-height: 1.85; }
   .sessions-table th:last-child, .sessions-table td:last-child { padding-inline-end: 13px; }
   .row-actions { gap: 0; }
   .row-actions .icon-button { inline-size: 32px; }
+}
+
+@media (max-width: 720px) {
+  .settings-sections { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 680px) {

@@ -41,6 +41,8 @@ const loginSchema = z.object({
   expires_in: z.number().int().positive(),
 });
 
+const supportSettingsSchema = z.object({ support_url: z.string().nullable() });
+
 const otpStartSchema = z.object({
   login_id: z.string().min(1),
   recipient: z.string().min(1),
@@ -76,7 +78,7 @@ export class ApiError extends Error {
 
 type RequestOptions = {
   method?: string;
-  body?: Record<string, string>;
+  body?: Record<string, string | null>;
   signal?: AbortSignal;
   token?: string;
   onAuthExpired?: () => void;
@@ -144,6 +146,9 @@ export function createAdminApi(token: string, onAuthExpired: () => void) {
   const sessionPath = (id: SessionId) => `/sessions/${encodeURIComponent(id)}`;
 
   return {
+    settings: (signal: AbortSignal) => request('/settings', supportSettingsSchema, { ...auth, signal }),
+    updateSupportUrl: (supportUrl: string | null, signal: AbortSignal) =>
+      request('/settings', supportSettingsSchema, { ...auth, method: 'PATCH', body: { support_url: supportUrl }, signal }),
     list: (limit: number, offset: number, signal: AbortSignal) =>
       request(`/sessions?limit=${limit}&offset=${offset}`, sessionsSchema, { ...auth, signal }),
     details: (id: SessionId, signal: AbortSignal) => request(sessionPath(id), sessionSchema, { ...auth, signal }),

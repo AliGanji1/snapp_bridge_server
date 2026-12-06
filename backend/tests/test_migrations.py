@@ -83,6 +83,7 @@ async def test_upgrade_preserves_oldest_admin_and_legacy_sessions(
             admin = (await db.scalars(select(Admin))).one()
             row = await db.get(AccountSession, session_id)
             assert admin.id == oldest_admin_id and admin.hashed_password == password_hash
+            assert admin.support_url is None
             assert row is not None and row.created_by_admin_id == oldest_admin_id
             assert row.source_login_id == login_id and row.access_version == version
             assert row.code_hash == code_hash and row.encrypted_code == encrypted_code

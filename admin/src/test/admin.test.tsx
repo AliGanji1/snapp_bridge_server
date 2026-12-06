@@ -275,15 +275,53 @@ describe('session vouchers', () => {
   });
 });
 
-describe('admin password change', () => {
+describe('admin settings', () => {
+  it('loads, validates, saves and clears the app support destination', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ support_url: 'https://support.example.test/help' }))
+      .mockResolvedValueOnce(json({ error: { code: 'INVALID_REQUEST' } }, 422))
+      .mockResolvedValueOnce(json({ support_url: 'https://t.me/support_team' }))
+      .mockResolvedValueOnce(json({ support_url: null }));
+    const user = userEvent.setup();
+    openApp('/settings', true);
+
+    expect(screen.getByRole('heading', { name: fa.settings.title })).toBeVisible();
+    expect(screen.getByRole('heading', { name: fa.password.title })).toBeVisible();
+    const input = await screen.findByLabelText(fa.settings.supportUrl);
+    const save = screen.getByRole('button', { name: fa.settings.supportSave });
+    expect(input).toHaveValue('https://support.example.test/help');
+    await user.clear(input);
+    await user.type(input, 'invalid-link');
+    await user.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent(fa.settings.supportInvalid);
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+
+    await user.clear(input);
+    await user.type(input, '@support_team');
+    await user.click(save);
+    expect(await screen.findByRole('status')).toHaveTextContent(fa.settings.supportSaved);
+    expect(input).toHaveValue('https://t.me/support_team');
+    await user.clear(input);
+    await user.click(save);
+    expect(await screen.findByRole('status')).toHaveTextContent(fa.settings.supportRemoved);
+
+    const requests = fetchMock.mock.calls;
+    expect(requests.map(([url]) => url)).toEqual(Array(4).fill(`${api}/settings`));
+    expect(new Headers(requests[0]?.[1]?.headers).get('Authorization')).toBe('Bearer test-admin-token');
+    expect(requests[2]?.[1]?.method).toBe('PATCH');
+    expect(JSON.parse(String(requests[2]?.[1]?.body))).toEqual({ support_url: '@support_team' });
+    expect(JSON.parse(String(requests[3]?.[1]?.body))).toEqual({ support_url: null });
+  });
+
   it('validates confirmation, reports a wrong current password, and clears fields on success', async () => {
     fetchMock
       .mockResolvedValueOnce(list([]))
+      .mockResolvedValueOnce(json({ support_url: null }))
       .mockResolvedValueOnce(json({ error: { code: 'INVALID_CURRENT_PASSWORD' } }, 403))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     const user = userEvent.setup();
     openApp('/', true);
-    await user.click(screen.getByRole('link', { name: fa.password.title }));
+    await user.click(screen.getByRole('link', { name: fa.settings.title }));
     const current = screen.getByLabelText(fa.password.current);
     const next = screen.getByLabelText(fa.password.new);
     const confirm = screen.getByLabelText(fa.password.confirm);
@@ -294,7 +332,7 @@ describe('admin password change', () => {
     await user.click(save);
     expect(screen.getByRole('alert')).toHaveTextContent(fa.password.mismatch);
     expect(confirm).toHaveAttribute('aria-invalid', 'true');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     await user.clear(confirm);
     await user.type(confirm, 'new-test-password');
@@ -309,7 +347,7 @@ describe('admin password change', () => {
     expect(next).toHaveValue('');
     expect(confirm).toHaveValue('');
 
-    const request = fetchMock.mock.calls[2];
+    const request = fetchMock.mock.calls[3];
     expect(request?.[0]).toBe(`${api}/password`);
     expect(request?.[1]?.method).toBe('PATCH');
     expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer test-admin-token');

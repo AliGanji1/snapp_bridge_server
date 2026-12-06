@@ -74,6 +74,17 @@
     "discount": "مبلغ تخفیف",
     "toman": "{number} تومان"
   },
+  "settings": {
+    "title": "تنظیمات",
+    "loading": "در حال دریافت تنظیمات…",
+    "supportTitle": "پشتیبانی اپلیکیشن",
+    "supportUrl": "نشانی پشتیبانی",
+    "supportHint": "یک نشانی وب یا شناسهٔ تلگرام مانند ‎@support_team‎ وارد کنید. برای حذف نشانی، فیلد را خالی ذخیره کنید.",
+    "supportInvalid": "یک نشانی معتبر HTTP یا HTTPS یا شناسهٔ تلگرام وارد کنید.",
+    "supportSave": "ذخیرهٔ نشانی پشتیبانی",
+    "supportSaved": "نشانی پشتیبانی ذخیره شد.",
+    "supportRemoved": "نشانی پشتیبانی حذف شد."
+  },
   "password": {
     "title": "تغییر رمز عبور",
     "current": "رمز عبور فعلی",

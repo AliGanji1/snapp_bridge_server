@@ -27,6 +27,7 @@ class Admin(Base):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     singleton: Mapped[bool] = mapped_column(server_default=true())
     hashed_password: Mapped[str] = mapped_column(Text)
+    support_url: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
 
 

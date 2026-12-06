@@ -5,10 +5,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from snapp_bridge.auth import invalid_admin_token
-from snapp_bridge.models import SessionStatus
+from snapp_bridge.models import Admin, SessionStatus
 from snapp_bridge.resources import Resources
 from snapp_bridge.schemas import (
     AccessStatus,
@@ -24,6 +25,8 @@ from snapp_bridge.schemas import (
     SessionView,
     SessionVouchers,
     StartOtp,
+    SupportSettings,
+    UpdateSupportSettings,
     ValidateCode,
 )
 
@@ -85,6 +88,27 @@ async def change_password(
     await current.auth.change_password(db, admin_id, body)
     logger.info("admin_password_changed", extra={"admin_id": str(admin_id)})
     return Response(status_code=204)
+
+
+@admin.get("/settings", dependencies=[Depends(get_admin)])
+@app.get("/settings")
+async def get_support_settings(db: Database) -> SupportSettings:
+    async with db.begin():
+        support_url = await db.scalar(select(Admin.support_url))
+    return SupportSettings(support_url=support_url)
+
+
+@admin.patch("/settings")
+async def update_support_settings(
+    body: UpdateSupportSettings, admin_id: AdminIdentity, db: Database
+) -> SupportSettings:
+    async with db.begin():
+        row = await db.get(Admin, admin_id)
+        if row is None:
+            raise invalid_admin_token()
+        row.support_url = body.support_url
+    logger.info("support_settings_updated", extra={"admin_id": str(admin_id)})
+    return SupportSettings(support_url=body.support_url)
 
 
 @admin.get("/sessions")

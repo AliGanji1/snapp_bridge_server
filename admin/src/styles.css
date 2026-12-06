@@ -329,17 +329,16 @@ p { line-height: 1.85; }
 .voucher-dialog { width: min(830px, calc(100% - 28px)); }
 .voucher-account { margin-inline-start: 5px; }
 .voucher-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.voucher-toolbar { display: flex; align-items: center; justify-content: end; gap: 12px; }
 .voucher-tabs {
-  flex: 1;
   display: flex;
   gap: 6px;
   min-width: 0;
   padding: 3px;
   margin: -3px;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
+.voucher-tabs::-webkit-scrollbar { display: none; }
 .voucher-tab { flex: none; gap: 6px; padding-inline: 11px; background: #f5f7fa; color: var(--muted); }
 .voucher-tab:hover { background: #edf2f5; }
 .voucher-tab[aria-selected='true'] { background: var(--primary-light); border-color: #b4dbd0; color: var(--primary); }
@@ -411,11 +410,6 @@ p { line-height: 1.85; }
   .row-actions { gap: 6px; }
   .row-actions .icon-button, .copy-value .icon-button { inline-size: 36px; block-size: 39px; }
   .dialog-content .error-notice { margin-block-start: 8px; }
-}
-
-@media (max-width: 560px) {
-  .voucher-toolbar { flex-direction: column; align-items: stretch; gap: 9px; }
-  .voucher-toolbar .button-refresh { align-self: end; }
 }
 
 @media (max-width: 368px) {

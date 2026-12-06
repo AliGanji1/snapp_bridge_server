@@ -1,9 +1,9 @@
-import { RefreshCw, RotateCw, Store, TicketPercent } from 'lucide-react';
+import { RotateCw, Store, TicketPercent } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { AccountSession, SessionVouchers as VoucherList } from '../api/admin';
 import { useAdminApi } from '../api/auth';
-import { CopyValue, ErrorNotice, Loading, Spinner } from '../components/ui';
+import { CopyValue, ErrorNotice, Loading } from '../components/ui';
 import { errorMessage, formatNumber } from '../format';
 import fa from '../locales/fa.json';
 
@@ -107,7 +107,7 @@ export function SessionVouchers({ id }: { id: AccountSession['id'] }) {
     return () => controller.abort();
   }, [api, id, attempt]);
 
-  function refresh() {
+  function retry() {
     setState((current) => ({ ...current, loading: true, error: null }));
     setAttempt((value) => value + 1);
   }
@@ -121,16 +121,11 @@ export function SessionVouchers({ id }: { id: AccountSession['id'] }) {
 
   return (
     <div className="voucher-view" aria-busy={loading && data !== null}>
-      <div className="voucher-toolbar">
-        {active && <VoucherTabs categories={categories} activeId={activeId} id={panelId} onSelect={setSelected} />}
-        <button type="button" className="button button-refresh" disabled={loading} onClick={refresh}>
-          {loading && data ? <Spinner size={17} /> : <RefreshCw size={17} aria-hidden="true" />} {fa.vouchers.refresh}
-        </button>
-      </div>
+      {active && <VoucherTabs categories={categories} activeId={activeId} id={panelId} onSelect={setSelected} />}
       {error && (
         <div className="voucher-error appear">
           <ErrorNotice>{error}</ErrorNotice>
-          <button type="button" className="button button-secondary" onClick={refresh}><RotateCw size={17} aria-hidden="true" /> {fa.common.retry}</button>
+          <button type="button" className="button button-secondary" onClick={retry}><RotateCw size={17} aria-hidden="true" /> {fa.common.retry}</button>
         </div>
       )}
       {!data && loading && <Loading>{fa.vouchers.loading}</Loading>}

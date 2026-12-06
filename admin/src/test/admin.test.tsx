@@ -227,6 +227,7 @@ describe('session vouchers', () => {
     expect(dialog.getByText(fa.vouchers.loading)).toBeVisible();
     expect(fetchMock.mock.calls[1]?.[0]).toBe(`${api}/sessions/${session.id}/vouchers`);
     await act(async () => { finishLoad(json(vouchers)); });
+    expect(dialog.queryByRole('button', { name: 'تازه‌سازی کدها' })).not.toBeInTheDocument();
 
     const all = dialog.getByRole('tab', { name: 'همه' });
     const rides = dialog.getByRole('tab', { name: 'سفر' });
@@ -257,12 +258,11 @@ describe('session vouchers', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('displays the credential error and bypasses cache on retry and manual refresh', async () => {
+  it('displays the credential error and bypasses cache on retry', async () => {
     fetchMock
       .mockResolvedValueOnce(list([session]))
       .mockResolvedValueOnce(json({ error: { code: 'SESSION_CREDENTIALS_INVALID' } }, 409))
-      .mockResolvedValueOnce(json({ categories: [], vouchers: [] }))
-      .mockResolvedValueOnce(json(vouchers));
+      .mockResolvedValueOnce(json({ categories: [], vouchers: [] }));
     const user = userEvent.setup();
     openApp('/', true);
 
@@ -271,12 +271,7 @@ describe('session vouchers', () => {
     expect(await dialog.findByRole('alert')).toHaveTextContent(fa.errors.SESSION_CREDENTIALS_INVALID);
     await user.click(dialog.getByRole('button', { name: fa.common.retry }));
     expect(await dialog.findByText(fa.vouchers.empty)).toBeVisible();
-    await user.click(dialog.getByRole('button', { name: fa.vouchers.refresh }));
-    expect(await dialog.findByRole('heading', { name: 'تخفیف سفر شهری' })).toBeVisible();
-    expect(fetchMock.mock.calls.slice(2).map(([url]) => url)).toEqual([
-      `${api}/sessions/${session.id}/vouchers?refresh=true`,
-      `${api}/sessions/${session.id}/vouchers?refresh=true`,
-    ]);
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(`${api}/sessions/${session.id}/vouchers?refresh=true`);
   });
 });
 
